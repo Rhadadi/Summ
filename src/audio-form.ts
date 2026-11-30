@@ -2,8 +2,8 @@
 import type{NarrationItem,NarrationStatus,PubDoc,VoiceSettings}from'./types';
 import{plainInline}from'./inline.ts';
 // What the Audio panel needs from the app: whether an ElevenLabs key is saved, the default voice, and how to open Account or update it.
-export interface AudioEnv{hasKey:boolean;defaultVoice:string;onAccount:()=>void;onVoice:(a:import('./types').Account)=>void}
-export type Engine='offline'|'elevenlabs';
+export interface AudioEnv{hasKey:boolean;hasGoogleKey:boolean;defaultVoice:string;onAccount:()=>void;onVoice:(a:import('./types').Account)=>void}
+export type Engine='offline'|'elevenlabs'|'google_batch';
 export type Scope='all'|'changed'|'pick';
 // ElevenLabs' recommended delivery for narration: a steady voice, no added style, speaker boost on, normal speed (mirrors server/audio.py).
 export const RECOMMENDED={speed:1,stability:.55,similarity:.8,style:0,speakerBoost:true};
@@ -11,8 +11,8 @@ export const RECOMMENDED={speed:1,stability:.55,similarity:.8,style:0,speakerBoo
 export const OFFLINE_SPEED=[.8,1.3] as const,ELEVEN_SPEED=[.7,1.2] as const;
 export const CONFIRM_ABOVE=10000;
 export const USD_PER_1000=0.10;
-export interface Form{engine:Engine;scope:Scope;picked:string[];offlineSpeed:number;voice:string;model:string;eleven:typeof RECOMMENDED}
-export const startForm=():Form=>({engine:'offline',scope:'all',picked:[],offlineSpeed:1,voice:'',model:'',eleven:{...RECOMMENDED}});
+export interface Form{engine:Engine;scope:Scope;picked:string[];offlineSpeed:number;voice:string;model:string;googleModel:string;googleVoice:string;eleven:typeof RECOMMENDED}
+export const startForm=():Form=>({engine:'offline',scope:'all',picked:[],offlineSpeed:1,voice:'',model:'',googleModel:'gemini-3.8-flash-tts',googleVoice:'Charon',eleven:{...RECOMMENDED}});
 const round=(n:number)=>Math.round(n*100)/100;
 // Items whose audio is missing or was made from earlier text. Only meaningful once some audio exists.
 export const changedKeys=(items:NarrationItem[],hasAudio:boolean)=>hasAudio?items.filter(i=>i.stale||!i.narrated).map(i=>i.key):[];
@@ -26,6 +26,7 @@ export const charsOf=(items:NarrationItem[],keys:string[]|undefined)=>items.filt
 // What the server is sent. Offline takes a speed only; ElevenLabs takes everything, with the voice and model only when chosen.
 export function settingsOf(f:Form):VoiceSettings{
  if(f.engine==='offline')return{speed:round(f.offlineSpeed)};
+ if(f.engine==='google_batch')return{model:f.googleModel,voice:f.googleVoice};
  const e=f.eleven;return{...(f.voice?{voice:f.voice}:{}),...(f.model?{model:f.model}:{}),speed:round(e.speed),stability:round(e.stability),similarity:round(e.similarity),style:round(e.style),speakerBoost:e.speakerBoost};
 }
 // The form that made the existing audio, so Regenerate starts from the same choices.
@@ -34,16 +35,19 @@ export function formFrom(status:NarrationStatus|null,hasKey:boolean):Form{
  if(status?.engine==='elevenlabs'&&hasKey){
   f.engine='elevenlabs';f.voice=s.voice||'';f.model=s.model||'';
   f.eleven={speed:s.speed??1,stability:s.stability??RECOMMENDED.stability,similarity:s.similarity??RECOMMENDED.similarity,style:s.style??RECOMMENDED.style,speakerBoost:s.speakerBoost??RECOMMENDED.speakerBoost};
+ }else if(status?.engine==='google_batch'){
+  f.engine='google_batch';f.googleModel=s.model||f.googleModel;f.googleVoice=s.voice||f.googleVoice;
  }else if(status?.engine==='offline'&&s.speed)f.offlineSpeed=s.speed;
  return f;
 }
-export const needsConfirm=(engine:Engine,chars:number)=>engine==='elevenlabs'&&chars>CONFIRM_ABOVE;
+export const needsConfirm=(engine:Engine,chars:number)=>engine==='google_batch'||engine==='elevenlabs'&&chars>CONFIRM_ABOVE;
 export const costUsd=(chars:number)=>Math.round(chars/1000*USD_PER_1000*100)/100;
 // A partial update with a different engine or voice leaves chapters in two voices.
 export function mixesVoices(partial:boolean,status:NarrationStatus|null,engine:Engine,voice:string,defaultVoice:string){
  if(!partial||!status||!status.tracks.length)return false;
  if(status.engine==='mixed')return true;
  if(status.engine&&status.engine!==engine)return true;
+ if(engine==='google_batch')return false;
  return engine==='elevenlabs'&&(status.settings?.voice||defaultVoice)!==(voice||defaultVoice);
 }
 // The sample read aloud by Preview: the start of the first chosen item, about 250 characters, cut at a sentence or word end.

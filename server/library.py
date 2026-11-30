@@ -1,10 +1,11 @@
 """The public library: published summaries, covers, and narration. The original book text is never stored here."""
 from __future__ import annotations
-import hashlib,json,os,re,secrets,sqlite3,threading,time,unicodedata,uuid
+import hashlib,json,os,re,secrets,shutil,sqlite3,threading,time,unicodedata,uuid
+import httpx
 from pathlib import Path
 from typing import Annotated,Literal
 from pydantic import BaseModel,ConfigDict,Field,StringConstraints,model_validator
-from . import accounts,audio
+from . import accounts,audio,google_batch
 from .reviews import Review
 from .inline import strip_inline
 from .names import names_for
@@ -73,7 +74,7 @@ accounts.EXTRA_SCHEMA.append(SCHEMA)
 def _migrate(db:sqlite3.Connection):
     """Columns added after the first release. engine: which voice made the audio; type: which summary version it narrates ('' for older rows, which match any); settings: voice settings used."""
     have={r[1] for r in db.execute('PRAGMA table_info(narration)')}
-    for column,sql in (('engine',"ALTER TABLE narration ADD COLUMN engine TEXT NOT NULL DEFAULT 'offline'"),('type',"ALTER TABLE narration ADD COLUMN type TEXT NOT NULL DEFAULT ''"),('settings',"ALTER TABLE narration ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'")):
+    for column,sql in (('engine',"ALTER TABLE narration ADD COLUMN engine TEXT NOT NULL DEFAULT 'offline'"),('type',"ALTER TABLE narration ADD COLUMN type TEXT NOT NULL DEFAULT ''"),('settings',"ALTER TABLE narration ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'"),('run_engine',"ALTER TABLE narration ADD COLUMN run_engine TEXT NOT NULL DEFAULT ''"),('batch_job',"ALTER TABLE narration ADD COLUMN batch_job TEXT NOT NULL DEFAULT ''"),('batch_plan',"ALTER TABLE narration ADD COLUMN batch_plan TEXT NOT NULL DEFAULT ''"),('batch_owner',"ALTER TABLE narration ADD COLUMN batch_owner TEXT NOT NULL DEFAULT ''")):
         if column not in have:db.execute(sql)
 accounts.EXTRA_MIGRATIONS.append(_migrate)
 def _db():return accounts._db()
@@ -227,12 +228,16 @@ def _version(doc:dict,language:str,kind:str|None)->dict:
     if not version:raise accounts.AccountError(404,'No summary exists in this language.')
     return version
 class VoiceSettingsBody(Strict):
-    voice:str|None=Field(default=None,pattern=r'^[A-Za-z0-9]{1,64}$');model:str|None=Field(default=None,pattern=r'^[a-z0-9_]{3,60}$')
+    voice:str|None=Field(default=None,pattern=r'^[A-Za-z0-9]{1,64}$');model:str|None=Field(default=None,pattern=r'^[a-z0-9_.-]{3,60}$')
     speed:float|None=Field(default=None,ge=0.7,le=1.5);stability:float|None=Field(default=None,ge=0,le=1);similarity:float|None=Field(default=None,ge=0,le=1);style:float|None=Field(default=None,ge=0,le=1);speakerBoost:bool|None=None
 def clean_settings(body:VoiceSettingsBody|None,engine:str)->dict:
     """Only the fields the owner set, checked for the chosen engine (ElevenLabs speed is 0.7 to 1.2, offline 0.7 to 1.5; the rest is ElevenLabs only)."""
     got=body.model_dump(exclude_none=True) if body else {}
     if engine=='offline':return {'speed':got['speed']} if 'speed' in got else {}
+    if engine=='google_batch':
+        model=got.get('model','gemini-3.8-flash-tts');voice=got.get('voice','Charon')
+        if model not in google_batch.MODELS or voice not in google_batch.VOICES:raise accounts.AccountError(422,'Choose a supported Google TTS model and voice.')
+        return {'model':model,'voice':voice}
     if got.get('speed',1)>1.2:raise accounts.AccountError(422,'ElevenLabs reads at most 1.2 times faster. Pick a speed between 0.7 and 1.2.')
     return got
 def _hash(text:str)->str:return hashlib.sha256(text.encode()).hexdigest()[:16]
@@ -279,12 +284,13 @@ def estimate(book_id:str,language:str,kind:str|None,chapters:list[str]|None)->di
 _running:set[tuple[str,str]]=set()
 _cancel:set[tuple[str,str]]=set()
 _active:dict[tuple[str,str],dict]={}
-def start_narration(book_id:str,language:str,kind:str|None,engine:str='offline',voice:tuple[str,str]|None=None,chapters:list[str]|None=None,settings:dict|None=None):
-    """Narration is generated once on the server: with the free offline voice, or with the editor's own ElevenLabs key.
+def start_narration(book_id:str,language:str,kind:str|None,engine:str='offline',voice:tuple[str,str]|None=None,chapters:list[str]|None=None,settings:dict|None=None,google:tuple[str,str]|None=None):
+    """Narration uses the local voice, ElevenLabs, or the editor's Gemini Batch key.
     chapters picks which items to (re)make; the others keep their current files. A run keeps the old audio (and its Listen button) until its new files are complete."""
     doc=get(book_id)['doc'];items=narration_items(doc,language,kind);vtype=_version(doc,language,kind)['type'];settings=settings or {}
     if (book_id,language) in _running:raise accounts.AccountError(409,'Narration is already being prepared.')
     if engine=='elevenlabs' and not voice:raise accounts.AccountError(412,'Add your ElevenLabs key in Account first.')
+    if engine=='google_batch' and not google:raise accounts.AccountError(412,'Add your Gemini API key in Account first. Google Batch TTS requires a paid Gemini project.')
     if engine=='offline' and language not in audio.PIPER_VOICES:raise accounts.AccountError(422,'There is no offline voice for this language yet.')
     if chapters is not None:
         unknown=set(chapters)-{i['key'] for i in items}
@@ -294,11 +300,75 @@ def start_narration(book_id:str,language:str,kind:str|None,engine:str='offline',
         if row and json.loads(row[3]) and row[6] and row[6]!=vtype:raise accounts.AccountError(422,'The current audio was made from a different version. Make the whole book instead.')
         items=[i for i in items if i['key'] in chapters]
     tracks=[t for i in items for t in split_item(i)]
+    if not tracks:raise accounts.AccountError(422,'This summary has no text to narrate.')
     # An upsert, not INSERT OR REPLACE: the old tracks, engine and type stay until the new set replaces them.
-    q("INSERT INTO narration(book_id,language,status,done,total,tracks,error,updated,engine,type,settings) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(book_id,language) DO UPDATE SET status='running',done=0,total=excluded.total,error='',updated=excluded.updated",(book_id,language,'running',0,len(tracks),'[]','',time.time(),engine,vtype,'{}'))
+    plan={'tracks':tracks,'type':vtype,'partial':chapters is not None,'settings':settings} if engine=='google_batch' else {}
+    q("INSERT INTO narration(book_id,language,status,done,total,tracks,error,updated,engine,type,settings,run_engine,batch_job,batch_plan,batch_owner) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(book_id,language) DO UPDATE SET status='running',done=0,total=excluded.total,error='',updated=excluded.updated,run_engine=excluded.run_engine,batch_job='',batch_plan=excluded.batch_plan,batch_owner=excluded.batch_owner",(book_id,language,'running',0,len(tracks),'[]','',time.time(),engine,vtype,'{}',engine,'',json.dumps(plan),google[1] if google else ''))
     _running.add((book_id,language));_cancel.discard((book_id,language));_active[(book_id,language)]={'engine':engine,'partial':chapters is not None}
-    threading.Thread(target=_narrate,args=(book_id,language,tracks,engine,voice,vtype,chapters is not None,settings),daemon=True).start()
+    if engine=='google_batch':threading.Thread(target=_batch_narrate,args=(book_id,language,google[0]),daemon=True).start()
+    else:threading.Thread(target=_narrate,args=(book_id,language,tracks,engine,voice,vtype,chapters is not None,settings),daemon=True).start()
 class _Cancelled(Exception):pass
+def _finish_narration(book_id:str,language:str,made:list[dict],vtype:str,partial:bool,settings:dict):
+    folder=_dir('audio')/book_id/language
+    doc=get(book_id)['doc'];order=[i['chapterId'] for i in narration_items(doc,language,vtype or None)]
+    old=json.loads(_row(book_id,language)[3]) if partial else []
+    fresh={m['chapterId'] for m in made}
+    pool=made+[m for m in old if m['chapterId'] not in fresh]
+    manifest=[m for cid in order for m in pool if m['chapterId']==cid]
+    engines={m.get('engine','offline') for m in manifest}
+    q("UPDATE narration SET status='ready',tracks=?,engine=?,type=?,settings=?,error='',updated=?,done=total,run_engine='',batch_job='',batch_plan='',batch_owner='' WHERE book_id=? AND language=?",(json.dumps(manifest),engines.pop() if len(engines)==1 else 'mixed',vtype,json.dumps(settings),time.time(),book_id,language))
+    keep={m['file'] for m in manifest}
+    for old_file in folder.glob('*.mp3'):
+        if old_file.name not in keep:old_file.unlink(missing_ok=True)
+def _narration_error(book_id:str,language:str,error:Exception):
+    row=_row(book_id,language)
+    if isinstance(error,_Cancelled):
+        if row and json.loads(row[3]):q("UPDATE narration SET status='ready',error='',updated=?,run_engine='',batch_job='',batch_plan='',batch_owner='' WHERE book_id=? AND language=?",(time.time(),book_id,language))
+        else:q('DELETE FROM narration WHERE book_id=? AND language=?',(book_id,language))
+    else:q("UPDATE narration SET status='failed',error=?,updated=?,run_engine='',batch_job='',batch_plan='',batch_owner='' WHERE book_id=? AND language=?",(str(error)[:300],time.time(),book_id,language))
+def _batch_narrate(book_id:str,language:str,key:str):
+    pair=(book_id,language);folder=_dir('audio')/book_id/language;folder.mkdir(parents=True,exist_ok=True)
+    made=[];temporary=folder/('batch-'+secrets.token_hex(6))
+    try:
+        state=q('SELECT batch_job,batch_plan FROM narration WHERE book_id=? AND language=?',pair)
+        if not state or not state[0][1]:raise ValueError('The Google batch plan is missing.')
+        job_name,raw=state[0];plan=json.loads(raw);tracks=plan['tracks'];settings=plan['settings']
+        if not job_name:
+            if pair in _cancel:raise _Cancelled()
+            job_name=google_batch.submit(key,tracks,settings['model'],settings['voice'])
+            q('UPDATE narration SET batch_job=?,updated=? WHERE book_id=? AND language=?',(job_name,time.time(),*pair))
+        while True:
+            if pair in _cancel:
+                try:google_batch.cancel(key,job_name)
+                except Exception:pass
+                raise _Cancelled()
+            try:job=google_batch.job(key,job_name)
+            except (httpx.TransportError,ConnectionError,OverflowError):
+                time.sleep(30);continue
+            state=job.get('metadata',{}).get('state') or job.get('state','')
+            if state=='JOB_STATE_SUCCEEDED':break
+            if state in ('JOB_STATE_FAILED','JOB_STATE_CANCELLED','JOB_STATE_EXPIRED'):
+                reason=job.get('error') or {};message=reason.get('message','') if isinstance(reason,dict) else str(reason)
+                raise ValueError('Google Batch TTS '+state.removeprefix('JOB_STATE_').lower()+': '+message[:180])
+            time.sleep(30)
+        output=job.get('response',{}).get('responsesFile') or job.get('dest',{}).get('fileName')
+        if not output:raise ValueError('Google finished the batch but returned no result file.')
+        while True:
+            if pair in _cancel:raise _Cancelled()
+            try:clips=google_batch.results(key,output,len(tracks),temporary);break
+            except (httpx.TransportError,ConnectionError,OverflowError):time.sleep(30)
+        gen=secrets.token_hex(4)
+        for i,(track,clip) in enumerate(zip(tracks,clips)):
+            if pair in _cancel:raise _Cancelled()
+            name=f'{gen}-{i}.mp3';(folder/name).write_bytes(google_batch.wav_to_mp3(clip))
+            made.append({'title':track['title'],'chapterId':track['chapterId'],'file':name,'hash':track['hash'],'engine':'google_batch'})
+            q('UPDATE narration SET done=?,updated=? WHERE book_id=? AND language=?',(i+1,time.time(),*pair))
+        if pair in _cancel:raise _Cancelled()
+        _finish_narration(book_id,language,made,plan['type'],plan['partial'],settings)
+    except Exception as error:
+        for item in made:(folder/item['file']).unlink(missing_ok=True)
+        _narration_error(book_id,language,error)
+    finally:shutil.rmtree(temporary,ignore_errors=True);_running.discard(pair);_cancel.discard(pair);_active.pop(pair,None)
 def _narrate(book_id:str,language:str,tracks:list[dict],engine:str='offline',voice:tuple[str,str]|None=None,vtype:str='',partial:bool=False,settings:dict|None=None):
     folder=_dir('audio')/book_id/language;folder.mkdir(parents=True,exist_ok=True)
     gen=secrets.token_hex(4);made=[];settings=settings or {}  # new files are named <gen>-<n>.mp3 so they never overwrite the audio people are hearing
@@ -310,26 +380,10 @@ def _narrate(book_id:str,language:str,tracks:list[dict],engine:str='offline',voi
             made.append({'title':t['title'],'chapterId':t['chapterId'],'file':name,'hash':t['hash'],'engine':engine})
             q('UPDATE narration SET done=?,updated=? WHERE book_id=? AND language=?',(i+1,time.time(),book_id,language))
         if (book_id,language) in _cancel:raise _Cancelled()
-        # The new manifest follows the document's order: new tracks for what was made, the old tracks for the other chapters, nothing for chapters that no longer exist.
-        doc=get(book_id)['doc'];order=[i['chapterId'] for i in narration_items(doc,language,vtype or None)]
-        old=json.loads(_row(book_id,language)[3]) if partial else []
-        fresh={m['chapterId'] for m in made}
-        pool=made+[m for m in old if m['chapterId'] not in fresh]
-        manifest=[m for cid in order for m in pool if m['chapterId']==cid]
-        engines={m.get('engine','offline') for m in manifest}
-        # One update swaps the manifest; only then are the files it no longer lists removed.
-        q("UPDATE narration SET status='ready',tracks=?,engine=?,type=?,settings=?,error='',updated=?,done=total WHERE book_id=? AND language=?",(json.dumps(manifest),engines.pop() if len(engines)==1 else 'mixed',vtype,json.dumps(settings),time.time(),book_id,language))
-        keep={m['file'] for m in manifest}
-        for old_file in folder.glob('*.mp3'):
-            if old_file.name not in keep:old_file.unlink(missing_ok=True)
+        _finish_narration(book_id,language,made,vtype,partial,settings)
     except Exception as error:  # noqa: BLE001 - reported to the owner, never crashes the server
         for m in made:(folder/m['file']).unlink(missing_ok=True)  # the previous audio, if any, stays as it was
-        row=_row(book_id,language)
-        if isinstance(error,_Cancelled):
-            # Stopped by the owner: back to what was there before (nothing at all after a first run).
-            if row and json.loads(row[3]):q("UPDATE narration SET status='ready',error='',updated=? WHERE book_id=? AND language=?",(time.time(),book_id,language))
-            else:q('DELETE FROM narration WHERE book_id=? AND language=?',(book_id,language))
-        else:q('UPDATE narration SET status=?,error=?,updated=? WHERE book_id=? AND language=?',('failed',str(error)[:300],time.time(),book_id,language))
+        _narration_error(book_id,language,error)
     finally:_running.discard((book_id,language));_cancel.discard((book_id,language));_active.pop((book_id,language),None)
 def cancel_narration(book_id:str,language:str):
     if (book_id,language) not in _running:raise accounts.AccountError(409,'Nothing is being prepared right now.')
@@ -343,10 +397,13 @@ def narration_status(book_id:str,language:str,detail:bool=False)->dict:
     if not row:return {'status':'none','done':0,'total':0,'tracks':[]}
     status,done,total,tracks,error,engine,vtype,settings,updated=row;manifest=json.loads(tracks)
     def seconds(t):
-        path=_dir('audio')/book_id/language/t['file'];rate=16000 if t.get('engine',engine)=='elevenlabs' else 8000  # 128 kbps vs 64 kbps
+        path=_dir('audio')/book_id/language/t['file'];rate={'elevenlabs':16000,'google_batch':12000}.get(t.get('engine',engine),8000)
         return round(path.stat().st_size/rate,1) if path.is_file() else None
     out={'status':status,'done':done,'total':total,'error':error,'engine':engine,'type':vtype,'updated':updated,'tracks':[{'title':t['title'],'chapterId':t['chapterId'],'engine':t.get('engine',engine),'url':f"/api/library/{book_id}/audio/{language}/{t['file']}",'seconds':seconds(t)} for t in manifest]}
-    if status=='running':out['runEngine']=_active.get((book_id,language),{}).get('engine',engine)
+    if status=='running':
+        running=q('SELECT run_engine,batch_job FROM narration WHERE book_id=? AND language=?',(book_id,language))[0]
+        out['runEngine']=running[0] or _active.get((book_id,language),{}).get('engine',engine)
+        if running[0]=='google_batch':out['batchState']='submitted' if running[1] else 'uploading'
     if detail:out['settings']=json.loads(settings or '{}');out['staleChapters']=_stale(get(book_id)['doc'],language,vtype,manifest)[1]
     return out
 def audio_path(book_id:str,language:str,name:str)->Path|None:
@@ -354,6 +411,16 @@ def audio_path(book_id:str,language:str,name:str)->Path|None:
     if not re.fullmatch(r'[0-9a-f-]{36}',book_id):return None
     path=_dir('audio')/book_id/language/name;return path if path.is_file() else None
 def reset_jobs():
-    # A restart interrupts any narration in progress; say so instead of showing it as running forever.
-    try:q("UPDATE narration SET status='failed',error='Interrupted by a server restart. Start it again.' WHERE status='running'")
+    # Batch jobs continue at Google during a restart. Resume polling them; local jobs were interrupted.
+    try:
+        q("UPDATE narration SET status='failed',error='Interrupted by a server restart. Start it again.',run_engine='' WHERE status='running' AND run_engine!='google_batch'")
+        rows=q("SELECT book_id,language,batch_job,batch_owner FROM narration WHERE status='running' AND run_engine='google_batch'")
+        for book_id,language,job_name,owner in rows:
+            if not job_name:
+                q("UPDATE narration SET status='failed',error='Batch submission was interrupted. Start it again.',run_engine='',batch_plan='',batch_owner='' WHERE book_id=? AND language=?",(book_id,language));continue
+            credentials=accounts.credentials(owner)
+            if not credentials:
+                q("UPDATE narration SET status='failed',error='The Gemini key for this batch is no longer available.',run_engine='' WHERE book_id=? AND language=?",(book_id,language));continue
+            pair=(book_id,language);_running.add(pair)
+            threading.Thread(target=_batch_narrate,args=(book_id,language,credentials[0]),daemon=True).start()
     except Exception:pass  # noqa: BLE001

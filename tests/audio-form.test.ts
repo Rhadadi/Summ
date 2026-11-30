@@ -19,6 +19,13 @@ test('settings: offline sends a speed only; ElevenLabs sends the voice and model
  f.engine='elevenlabs';assert.deepEqual(settingsOf(f),{speed:1,stability:.55,similarity:.8,style:0,speakerBoost:true});
  f.voice='abc123';f.model='eleven_v3';f.eleven.speed=1.1;assert.deepEqual(settingsOf(f),{voice:'abc123',model:'eleven_v3',speed:1.1,stability:.55,similarity:.8,style:0,speakerBoost:true});
 });
+test('Google Batch sends a supported model and voice and asks before billing',()=>{
+ const f=startForm();f.engine='google_batch';f.googleModel='gemini-3.8-flash-lite-tts';f.googleVoice='Charon';
+ assert.deepEqual(settingsOf(f),{model:'gemini-3.8-flash-lite-tts',voice:'Charon'});
+ assert.equal(needsConfirm('google_batch',100),true);
+ const again=formFrom(status({engine:'google_batch',settings:{model:'gemini-3.8-flash-tts',voice:'Orus'}}),false);
+ assert.equal(again.engine,'google_batch');assert.equal(again.googleVoice,'Orus');
+});
 test('regenerate starts from the settings the audio was made with',()=>{
  const f=formFrom(status({engine:'elevenlabs',settings:{voice:'v1',speed:.9,stability:.3}}),true);
  assert.equal(f.engine,'elevenlabs');assert.equal(f.voice,'v1');assert.equal(f.eleven.speed,.9);assert.equal(f.eleven.similarity,.8);

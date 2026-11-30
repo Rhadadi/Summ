@@ -222,7 +222,7 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
    if(visibility==='public'){const i=lines.length;say('Adding the finished book to the library…',null);published=await setBookVisibility(result.id,'public');fix(i,'Book is public',true);}
    else fix(0,'Book is ready at its unlisted link',true);
    for(const l of langs.filter(x=>VOICES.includes(x)&&voiceFor(x)!=='none')){const v=composed.doc.versions.find(x=>x.language===l)!;const i=lines.length;say('Starting the '+languageName(l)+' narration…',null);
-    await startNarration(result.id,l,v.type,voiceFor(l) as 'offline'|'elevenlabs').then(()=>fix(i,languageName(l)+' narration started; it is ready in a few minutes',true)).catch(e=>fix(i,'The '+languageName(l)+' narration could not start: '+reason(e)+' Start it later from the book’s Audio tab.',false));}
+    await startNarration(result.id,l,v.type,voiceFor(l) as 'offline'|'elevenlabs'|'google_batch').then(()=>fix(i,languageName(l)+(voiceFor(l)==='google_batch'?' Google batch submitted; it may take up to 24 hours':' narration started; it is ready in a few minutes'),true)).catch(e=>fix(i,'The '+languageName(l)+' narration could not start: '+reason(e)+' Start it later from the book’s Audio tab.',false));}
    if(draftIdRef.current)await deleteWizardDraft(draftIdRef.current).catch(e=>setDraftStatus('Book published, but draft cleanup failed: '+reason(e)));
    setDone(published);onPublished(published);
   }catch(e){if(!lines.length||lines[0].ok===null){setProgress([]);setError('Nothing was published. '+reason(e));}else setError(reason(e));}
@@ -289,8 +289,9 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
     <div className="pub-audio">{langs.filter(l=>VOICES.includes(l)).map(l=><label key={l}><span>{languageName(l)}</span>
      <TextField select size="small" value={voiceFor(l)} onChange={e=>setVoices(v=>({...v,[l]:e.target.value as Voice}))}>
       <MenuItem value="none">No audio</MenuItem><MenuItem value="offline">Free offline voice</MenuItem>
-      <MenuItem value="elevenlabs" disabled={!hasVoiceKey}>{hasVoiceKey?'ElevenLabs · about '+Math.round((composed?.chars[l]||0)/1000)+'k characters':'ElevenLabs · add your key in Account'}</MenuItem></TextField></label>)}</div>
-    <p className="settings-help">ElevenLabs is billed to your own plan, about $0.10 per 1,000 characters. Narration starts after publishing and takes a few minutes.</p>
+      <MenuItem value="elevenlabs" disabled={!hasVoiceKey}>{hasVoiceKey?'ElevenLabs · about '+Math.round((composed?.chars[l]||0)/1000)+'k characters':'ElevenLabs · add your key in Account'}</MenuItem>
+      <MenuItem value="google_batch" disabled={!hasKey}>{hasKey?'Google Batch · Flash TTS · Charon':'Google Batch · add your Gemini key in Account'}</MenuItem></TextField></label>)}</div>
+    <p className="settings-help">ElevenLabs uses your plan. Google Batch uses your paid Gemini project and may take up to 24 hours. To choose Flash-Lite or another voice before billing, choose No audio here and use the book’s Audio tab after publishing.</p>
     </AccordionDetails></Accordion>
    </section>}
 
@@ -383,7 +384,7 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
       <li>{cover?<CheckCircleRounded fontSize="small"/>:<RemoveCircleOutlineRounded fontSize="small"/>}{cover?'Cover':'No cover (a lettered one is shown)'}</li>
       <li>{p.review&&p.reviewApproved?<CheckCircleRounded fontSize="small"/>:<RemoveCircleOutlineRounded fontSize="small"/>}{p.review&&p.reviewApproved?'Reception':'No reception'}</li>
       <li><CheckCircleRounded fontSize="small"/>{slide==='art'&&artPick?'Background: '+artPick.title.slice(0,60):slide==='cover'?'Background: the cover':'Background: the gallery rotation'}</li>
-      <li><CheckCircleRounded fontSize="small"/>{langs.some(l=>voiceFor(l)!=='none')?'Audio: '+langs.filter(l=>voiceFor(l)!=='none').map(l=>languageName(l)+' ('+(voiceFor(l)==='elevenlabs'?'ElevenLabs':'offline voice')+')').join(', '):'No audio'}</li>
+      <li><CheckCircleRounded fontSize="small"/>{langs.some(l=>voiceFor(l)!=='none')?'Audio: '+langs.filter(l=>voiceFor(l)!=='none').map(l=>languageName(l)+' ('+(voiceFor(l)==='elevenlabs'?'ElevenLabs':voiceFor(l)==='google_batch'?'Google Batch':'offline voice')+')').join(', '):'No audio'}</li>
       {composed.figures.length>0&&<li><CheckCircleRounded fontSize="small"/>{composed.figures.length} figures (make sure you may publish them)</li>}
      </ul>
      <h4 className="pub-h">Who can find it?</h4>

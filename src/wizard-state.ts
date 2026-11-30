@@ -1,7 +1,7 @@
 import type{ArtResult,Summary,SummaryParagraph}from'./types';
 import type{ChapterChoice,Proposal,Source}from'./new-book';
 
-export type WizardVoice='none'|'offline'|'elevenlabs';
+export type WizardVoice='none'|'offline'|'elevenlabs'|'google_batch';
 export interface SavedWizardState{
  version:1;fileName:string;step:number;proposal:Proposal;chapters:ChapterChoice[];
  chapterEdits:Record<string,SummaryParagraph[]>;

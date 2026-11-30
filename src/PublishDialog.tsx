@@ -13,8 +13,8 @@ import{depthLabels,displayName,languages,sectionKind}from'./core';
 import{chapterTitle}from'./bookData';
 
 const VOICES=['en','fa','de','es','fr','tr','zh','ar'];
-interface Props{hasVoiceKey?:boolean;onAccount?:()=>void;book:Book;data:BookData;defaultLanguage:string;defaultType:string;onClose:()=>void;onPublished:(p:NonNullable<Book['published']>)=>void;onUnpublished:()=>void}
-export default function PublishDialog({hasVoiceKey=false,onAccount=()=>{},book,data,defaultLanguage,defaultType,onClose,onPublished,onUnpublished}:Props){
+interface Props{hasVoiceKey?:boolean;hasGoogleKey?:boolean;onAccount?:()=>void;book:Book;data:BookData;defaultLanguage:string;defaultType:string;onClose:()=>void;onPublished:(p:NonNullable<Book['published']>)=>void;onUnpublished:()=>void}
+export default function PublishDialog({hasVoiceKey=false,hasGoogleKey=false,onAccount=()=>{},book,data,defaultLanguage,defaultType,onClose,onPublished,onUnpublished}:Props){
  const langs=useMemo(()=>availableVersions(data),[data]);
  const[language,setLanguage]=useState(langs.includes(defaultLanguage)?defaultLanguage:langs[0]||defaultLanguage),[type,setType]=useState(defaultType);
  const imports=data.versions;
@@ -36,7 +36,7 @@ export default function PublishDialog({hasVoiceKey=false,onAccount=()=>{},book,d
  // ElevenLabs reads with a natural voice on the editor's own credits; the offline voice is free.
  // Narration is chosen per language: no audio, the free offline voice, or ElevenLabs on the editor's own credits.
  // The default is the offline English voice only; Persian audio is opt-in.
- type Voice='none'|'offline'|'elevenlabs';
+ type Voice='none'|'offline'|'elevenlabs'|'google_batch';
  const[voices,setVoices]=useState<Record<string,Voice>>({});
  const voiceFor=(lang:string):Voice=>voices[lang]??(lang==='en'?'offline':'none');
  const charsOf=(e:Entry)=>Object.entries(e.data.summaries).filter(([id])=>include.has(id)).reduce((m,[,x])=>m+x.paragraphs.reduce((k,p)=>k+(p.image?0:p.text.length),0),0)+(e.data.report?.overview?.paragraphs.reduce((k,p)=>k+p.text.length,0)||0);
@@ -61,7 +61,7 @@ export default function PublishDialog({hasVoiceKey=false,onAccount=()=>{},book,d
    for(const f of figures.files)await uploadFigure(result.id,f.name,await figureBlob(f.image)).catch(()=>setError('Published, but a figure could not be uploaded.'));
    if(slide!=='keep'||fit==='whole'||captionText||captionUrl)await setSlide(result.id,slide,artPick?.file,fit,captionText||captionUrl?{text:captionText,url:captionUrl}:undefined).catch(e=>setError('Published, but the home slide could not be set: '+(e as Error).message));
    setDone({slug:result.slug,id:result.id});onPublished({id:result.id,slug:result.slug,visibility,at:Date.now()});
-   for(const e of entries.filter(x=>VOICES.includes(x.choice.language)&&voiceFor(x.choice.language)!=='none'))setStatus(await startNarration(result.id,e.choice.language,e.choice.type,voiceFor(e.choice.language)as'offline'|'elevenlabs').catch(err=>{setError('Published. Narration could not start: '+(err as Error).message);return null;}));
+   for(const e of entries.filter(x=>VOICES.includes(x.choice.language)&&voiceFor(x.choice.language)!=='none'))setStatus(await startNarration(result.id,e.choice.language,e.choice.type,voiceFor(e.choice.language)as'offline'|'elevenlabs'|'google_batch').catch(err=>{setError('Published. Narration could not start: '+(err as Error).message);return null;}));
   }catch(e){setError((e as Error).message);}finally{setBusy('');}
  }
  async function remove(){
@@ -115,9 +115,11 @@ export default function PublishDialog({hasVoiceKey=false,onAccount=()=>{},book,d
     <div className="pub-audio">{[...new Set(entries.map(e=>e.choice.language))].filter(l=>VOICES.includes(l)).map(l=>{const e=entries.find(x=>x.choice.language===l)!;const k=Math.round(charsOf(e)/1000);return <label key={l}><span>{languages.find(x=>x.code===l)?.label.replace(/ ·.*/,'')||l}</span>
      <TextField select size="small" value={voiceFor(l)} onChange={ev=>setVoices(v=>({...v,[l]:ev.target.value as Voice}))}>
       <MenuItem value="none">No audio</MenuItem><MenuItem value="offline">Free offline voice</MenuItem>
-      <MenuItem value="elevenlabs" disabled={!hasVoiceKey}>{hasVoiceKey?'ElevenLabs · about '+k+'k characters':'ElevenLabs · add your key in Account'}</MenuItem></TextField></label>;})}</div>
+      <MenuItem value="elevenlabs" disabled={!hasVoiceKey}>{hasVoiceKey?'ElevenLabs · about '+k+'k characters':'ElevenLabs · add your key in Account'}</MenuItem>
+      <MenuItem value="google_batch" disabled={!hasGoogleKey}>{hasGoogleKey?'Google Batch · Flash TTS · Charon':'Google Batch · add your Gemini key in Account'}</MenuItem></TextField></label>;})}</div>
+    <p className="settings-help">Google Batch uses your paid Gemini project and can take up to 24 hours. To choose Flash-Lite or another voice before billing, publish without audio, then use the book’s Audio tab.</p>
    </>}
-   {status&&status.status!=='none'&&<div className="pub-status">{status.status==='running'&&<><LinearProgress variant="determinate" value={status.total?status.done/status.total*100:0}/><span>Preparing narration {status.done} of {status.total}…</span></>}{status.status==='ready'&&<Alert severity="success">Narration is ready: {status.total} parts.</Alert>}{status.status==='failed'&&<Alert severity="error">Narration failed: {status.error}</Alert>}</div>}
+   {status&&status.status!=='none'&&<div className="pub-status">{status.status==='running'&&<><LinearProgress variant={status.runEngine==='google_batch'?'indeterminate':'determinate'} value={status.total?status.done/status.total*100:0}/><span>{status.runEngine==='google_batch'?'Google Batch submitted. It may take up to 24 hours.':'Preparing narration '+status.done+' of '+status.total+'…'}</span></>}{status.status==='ready'&&<Alert severity="success">Narration is ready: {status.total} parts.</Alert>}{status.status==='failed'&&<Alert severity="error">Narration failed: {status.error}</Alert>}</div>}
    {done&&<Alert severity="success" sx={{mt:2}} action={<><Button size="small" startIcon={<ContentCopyRounded/>} onClick={()=>navigator.clipboard?.writeText(link)}>Copy</Button><Button size="small" component="a" href={link} target="_blank" rel="noopener noreferrer" startIcon={<OpenInNewRounded/>}>Open</Button></>}>Published. <span className="pub-link">{link}</span></Alert>}
    {error&&<Alert severity="error" sx={{mt:2}}>{error}</Alert>}
   </DialogContent>

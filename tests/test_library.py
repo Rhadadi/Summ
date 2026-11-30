@@ -205,6 +205,37 @@ class PublishTests(RolesTest):
         self.assertIn('/api/library/'+bid+'/art',result.json()['art'])
         self.assertEqual(TestClient(app).get('/api/library/'+bid+'/art').status_code,200)
 class NarrationTests(RolesTest):
+    def test_google_batch_resumes_after_server_restart(self):
+        owner,uid=self.owner();bid=owner.post('/api/library',json={'doc':doc()}).json()['id']
+        accounts.save_key(uid,'AIza-resume-key','gemini-flash-latest',None,None)
+        tracks=library.narration_tracks(doc(),'en','detailed')
+        plan={'tracks':tracks,'type':'detailed','partial':False,'settings':{'model':'gemini-3.8-flash-lite-tts','voice':'Charon'}}
+        library.q("INSERT INTO narration(book_id,language,status,done,total,tracks,error,updated,run_engine,batch_job,batch_plan,batch_owner) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(bid,'en','running',0,len(tracks),'[]','',time.time(),'google_batch','batches/resume1',json.dumps(plan),uid))
+        with patch('server.google_batch.submit',side_effect=AssertionError('must resume, not submit again')),patch('server.google_batch.job',return_value={'state':'JOB_STATE_SUCCEEDED','dest':{'fileName':'files/result'}}),patch('server.google_batch.results',return_value=[b'WAV']*len(tracks)),patch('server.google_batch.wav_to_mp3',return_value=b'RESUMED'):
+            library.reset_jobs();done=self.wait_done(owner,bid)
+        self.assertEqual(done['status'],'ready');self.assertEqual(done['engine'],'google_batch')
+        self.assertEqual(TestClient(app).get(done['tracks'][0]['url']).content,b'RESUMED')
+    def test_google_batch_uses_saved_key_and_keeps_old_audio_until_complete(self):
+        owner,uid=self.owner();bid=owner.post('/api/library',json={'doc':doc()}).json()['id']
+        self.assertEqual(owner.post('/api/library/'+bid+'/narration',json={'language':'en','engine':'google_batch'}).status_code,412)
+        accounts.save_key(uid,'AIza-test-google-batch','gemini-flash-latest',None,None)
+        with patch('server.audio.piper_mp3',return_value=b'OLD'):
+            first=self.make(owner,bid)
+        gate=threading.Event();seen=[]
+        def submit(key,tracks,model,voice):
+            seen.append((key,len(tracks),model,voice));gate.wait(3);return 'batches/test-job'
+        with patch('server.google_batch.submit',side_effect=submit),patch('server.google_batch.job',return_value={'state':'JOB_STATE_SUCCEEDED','dest':{'fileName':'files/result'}}),patch('server.google_batch.results',return_value=[b'WAV']*3),patch('server.google_batch.wav_to_mp3',return_value=b'NEW'):
+            started=owner.post('/api/library/'+bid+'/narration',json={'language':'en','engine':'google_batch','settings':{'model':'gemini-3.8-flash-tts','voice':'Charon'}})
+            self.assertEqual(started.status_code,200,started.text)
+            self.assertEqual(started.json()['runEngine'],'google_batch')
+            self.assertEqual(started.json()['tracks'],first['tracks'])
+            self.assertNotIn('AIza-test-google-batch',started.text)
+            gate.set();done=self.wait_done(owner,bid)
+        self.assertEqual(done['status'],'ready');self.assertEqual(done['engine'],'google_batch')
+        self.assertEqual(seen,[('AIza-test-google-batch',3,'gemini-3.8-flash-tts','Charon')])
+        self.assertEqual(TestClient(app).get(done['tracks'][0]['url']).content,b'NEW')
+        self.assertEqual(owner.get('/api/library/'+bid+'/narration/en?detail=1').json()['settings'],{'model':'gemini-3.8-flash-tts','voice':'Charon'})
+        self.assertEqual(owner.post('/api/library/'+bid+'/narration',json={'language':'en','engine':'google_batch','settings':{'model':'other'}}).status_code,422)
     def test_narration_is_generated_once_then_served_to_everyone(self):
         owner,_=self.owner();book=owner.post('/api/library',json={'doc':doc()}).json()
         with patch('server.audio.piper_mp3',side_effect=lambda text,lang,**kw:('MP3:'+text[:12]).encode()):

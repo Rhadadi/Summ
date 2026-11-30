@@ -779,14 +779,15 @@ async def library_background_upload(book_id:str,request:Request,user:dict=Depend
     return artwork.slide(book_id)
 Lang=Literal['en','fa','de','ar','es','fr','tr','zh']
 class NarrationBody(StrictModel):
-    language:Lang;type:str|None=Field(default=None,max_length=40);engine:Literal['offline','elevenlabs']='offline'
+    language:Lang;type:str|None=Field(default=None,max_length=40);engine:Literal['offline','elevenlabs','google_batch']='offline'
     chapters:list[str]|None=Field(default=None,max_length=500)  # item keys: chapter ids and 'overview'; None is the whole book
     settings:library.VoiceSettingsBody|None=None
 @app.post('/api/library/{book_id}/narration')
 async def library_narration_start(book_id:str,body:NarrationBody,user:dict=Depends(editor_user)):
     own_or_owner(user,book_id)
     voice=accounts.service_credentials(user['id'],'elevenlabs') if body.engine=='elevenlabs' else None
-    library.start_narration(book_id,body.language,body.type,body.engine,voice,body.chapters,library.clean_settings(body.settings,body.engine));return library.narration_status(book_id,body.language,True)
+    google=(accounts.credentials(user['id']) or (None,None))[0] if body.engine=='google_batch' else None
+    library.start_narration(book_id,body.language,body.type,body.engine,voice,body.chapters,library.clean_settings(body.settings,body.engine),(google,user['id']) if google else None);return library.narration_status(book_id,body.language,True)
 class EstimateBody(StrictModel):
     language:Lang;type:str|None=Field(default=None,max_length=40);chapters:list[str]|None=Field(default=None,max_length=500)
 @app.post('/api/library/{book_id}/narration/estimate')

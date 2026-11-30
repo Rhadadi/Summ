@@ -115,7 +115,7 @@ export default function App(){
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[]);
  useEffect(()=>{accountChanged();},[account]);
- const audioEnv={hasKey:!!account?.voice,defaultVoice:account?.voice?.option||'',onAccount:()=>setAccountOpen(true),onVoice:setAccount};
+ const audioEnv={hasKey:!!account?.voice,hasGoogleKey:!!account?.key,defaultVoice:account?.voice?.option||'',onAccount:()=>setAccountOpen(true),onVoice:setAccount};
  const afterSave=()=>{refreshPublished();libraryMine().then(setEditableBooks).catch(()=>{});};
  // Switching views keeps the book (and chapter) in view. It only navigates when the page itself does not exist for the other view.
  function toggleVisitor(){
@@ -247,7 +247,7 @@ export default function App(){
   if(src.id.startsWith('pub:')){navigate('/b/'+src.id.slice(4)+'/read');return;}
   const b=books.find(x=>x.id===src.id);if(b)readBook(b,chapterId?b.chapters.findIndex(c=>c.id===chapterId):undefined);}}/>
  {homeOpen&&<Suspense fallback={null}><HomeEditor config={home} books={published||[]} lang={uiLang} onClose={()=>setHomeOpen(false)} onSaved={c=>{setHome(c);setHomeOpen(false);setToast('Home page saved.');}}/></Suspense>}
- {publishOpen&&active&&<PublishDialog hasVoiceKey={!!account?.voice} onAccount={()=>setAccountOpen(true)} book={active} data={data} defaultLanguage={settings.language} defaultType={settings.depth} onClose={()=>setPublishOpen(false)} onPublished={p=>{updateBook({...active,published:p});refreshPublished();libraryMine().then(setEditableBooks).catch(()=>{});}} onUnpublished={()=>{updateBook({...active,published:undefined});refreshPublished();libraryMine().then(setEditableBooks).catch(()=>{});}}/>}
+ {publishOpen&&active&&<PublishDialog hasVoiceKey={!!account?.voice} hasGoogleKey={!!account?.key} onAccount={()=>setAccountOpen(true)} book={active} data={data} defaultLanguage={settings.language} defaultType={settings.depth} onClose={()=>setPublishOpen(false)} onPublished={p=>{updateBook({...active,published:p});refreshPublished();libraryMine().then(setEditableBooks).catch(()=>{});}} onUnpublished={()=>{updateBook({...active,published:undefined});refreshPublished();libraryMine().then(setEditableBooks).catch(()=>{});}}/>}
  {reviewOpen&&active&&<Suspense fallback={null}><ReviewDialog book={active} year={String(info_year(active))} initial={review} language={settings.language} onClose={()=>setReviewOpen(false)} onAccount={()=>setAccountOpen(true)} onSave={async v=>{await store.saveReview(active.id,v);setReview(v);setReviewOpen(false);setToast(v.approved?'Reception approved. It appears when you publish.':'Draft saved.');}}/></Suspense>}
  {newBook&&<Suspense fallback={null}><NewBookWizard hasKey={!!account?.key} hasVoiceKey={!!account?.voice} initial={newBook.initial} initialCover={newBook.cover} resumeDraftId={newBook.resumeDraftId} onAccount={()=>setAccountOpen(true)} onClose={()=>{setNewBook(null);void refreshWizardDrafts();}}
   onWholeBook={file=>{setNewBook(null);fromWizard.current=true;setImportOpen(true);setImportTab(0);void handleFile(file);}} onOtherSource={()=>{setNewBook(null);setImportTab(1);setImportOpen(true);}}

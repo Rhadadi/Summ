@@ -58,7 +58,7 @@ export const setVisibility=(id:string,visibility:'public'|'unlisted')=>call<PubB
 export const uploadCover=(id:string,blob:Blob)=>binary('library/'+id+'/cover',{method:'PUT',headers:{'Content-Type':blob.type||'image/jpeg','X-Summ-Request':'1'},body:blob,signal:AbortSignal.timeout(60000)});
 export const removeCover=(id:string)=>call<{ok:boolean}>('library/'+id+'/cover',{method:'DELETE'});
 export const uploadBackground=(id:string,blob:Blob)=>binary('library/'+id+'/background',{method:'PUT',headers:{'Content-Type':blob.type||'image/jpeg','X-Summ-Request':'1'},body:blob,signal:AbortSignal.timeout(60000)});
-export const startNarration=(id:string,language:string,type?:string,engine:'offline'|'elevenlabs'='offline',chapters?:string[],settings?:VoiceSettings)=>call<NarrationStatus>('library/'+id+'/narration',{body:{language,type,engine,...(chapters?{chapters}:{}),...(settings&&Object.keys(settings).length?{settings}:{})}});
+export const startNarration=(id:string,language:string,type?:string,engine:'offline'|'elevenlabs'|'google_batch'='offline',chapters?:string[],settings?:VoiceSettings)=>call<NarrationStatus>('library/'+id+'/narration',{body:{language,type,engine,...(chapters?{chapters}:{}),...(settings&&Object.keys(settings).length?{settings}:{})}});
 // detail=1 (editors) adds staleChapters and the settings the audio was made with.
 export const narrationStatus=(id:string,language:string,detail=false)=>call<NarrationStatus>('library/'+id+'/narration/'+language+(detail?'?detail=1':''));
 export const estimateNarration=(id:string,language:string,type?:string,chapters?:string[])=>call<NarrationEstimate>('library/'+id+'/narration/estimate',{body:{language,type,...(chapters?{chapters}:{})}});

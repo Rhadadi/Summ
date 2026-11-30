@@ -13,7 +13,7 @@ import'./audio.css';
 interface Props{
  bookId:string;
  // The saved book (not a draft): audio is made from what readers see.
- doc:PubDoc;lang:string;hasKey:boolean;defaultVoice:string;onAccount:()=>void;onVoice:(a:Account)=>void;
+ doc:PubDoc;lang:string;hasKey:boolean;hasGoogleKey:boolean;defaultVoice:string;onAccount:()=>void;onVoice:(a:Account)=>void;
  // Unsaved edits exist somewhere: generation waits until they are saved.
  unsaved?:boolean;startLanguage?:string;startScope?:'changed';
  // Called when audio appeared, changed or went away, so the page can show or hide Listen.
@@ -30,7 +30,7 @@ export default function AudioPanel(p:Props){
  </div>;
 }
 
-function LanguageAudio({bookId,doc,lang,language,hasKey,defaultVoice,onAccount,onVoice,unsaved=false,startScope,onChanged}:Props&{language:string}){
+function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoice,onAccount,onVoice,unsaved=false,startScope,onChanged}:Props&{language:string}){
  const L=(t:string)=>tr(lang,t),N=(n:number)=>num(lang,n);
  const versions=doc.versions.filter(v=>v.language===language);
  const[status,setStatus]=useState<NarrationStatus|null>(null),[loadError,setLoadError]=useState('');
@@ -69,8 +69,8 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,defaultVoice,onAccount,o
  const otherVersion=hasAudio&&!!status?.type&&status.type!==type;
  const scope=otherVersion?'all':form.scope;
  const keys=chosenKeys({scope,picked:form.picked},items,hasAudio),chars=est?charsOf(items,keys):0,seconds=est&&est.chars?Math.round(chars*est.seconds/est.chars):0;
- const eleven=form.engine==='elevenlabs',voiceNow=form.voice||defaultVoice;
- const partial=keys!==undefined,mixed=mixesVoices(partial,status,form.engine,form.voice,defaultVoice);
+ const eleven=form.engine==='elevenlabs',google=form.engine==='google_batch',voiceNow=form.voice||defaultVoice;
+ const partial=keys!==undefined,mixed=mixesVoices(partial,status,form.engine,form.voice,defaultVoice)||!!(partial&&google&&status?.engine==='google_batch'&&status.tracks.length&&((status.settings?.voice||'Charon')!==form.googleVoice||(status.settings?.model||'gemini-3.8-flash-tts')!==form.googleModel));
  const label=actionLabel(hasAudio,scope,keys?.length||0),nothing=partial&&!keys!.length;
  const dir=isRtl(lang)?'rtl':'ltr',sep=lang==='fa'?'، ':', ';
  // ---- preview: a short sample through the same engine and settings, played here
@@ -82,10 +82,11 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,defaultVoice,onAccount,o
   setPlaying(id);void a.play().catch(()=>setPlaying(''));
  };
  async function preview(){
+  if(google)return;
   if(playing==='sample'){player.current?.pause();setPlaying('');return;}
   const text=sampleText(doc,language,type,keys);if(!text){setError(L('There is nothing to read in this selection.'));return;}
   setError('');setBusy('preview');abort.current?.abort();abort.current=new AbortController();
-  try{const blob=await narrate(text,language,form.engine,abort.current.signal,eleven?form.voice||undefined:undefined,settingsOf(form));play(URL.createObjectURL(blob),'sample');}
+  try{const blob=await narrate(text,language,form.engine==='google_batch'?'offline':form.engine,abort.current.signal,eleven?form.voice||undefined:undefined,settingsOf(form));play(URL.createObjectURL(blob),'sample');}
   catch(e){if((e as Error).name!=='AbortError'){setError((e as Error).message);if((e as ApiError).status===412)onAccount();}}finally{setBusy('');}
  }
  // ---- start, stop, delete
@@ -103,7 +104,7 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,defaultVoice,onAccount,o
  }
  const pickVoice=(id:string)=>{set({voice:id});setCustom('');};
  const customOk=/^[A-Za-z0-9]{1,64}$/.test(custom);
- const engineLabel=(e?:string)=>e==='elevenlabs'?'ElevenLabs':e==='mixed'?L('Mixed voices'):L('Offline voice');
+ const engineLabel=(e?:string)=>e==='elevenlabs'?'ElevenLabs':e==='google_batch'?L('Google Batch'):e==='mixed'?L('Mixed voices'):L('Offline voice');
  const mins=status&&status.tracks.length&&status.tracks.every(t=>t.seconds!=null)?minutes(status.tracks.reduce((n,t)=>n+(t.seconds||0),0)):null;
  const speedUsed=status?.settings?.speed??1;
  const made=status?.updated?new Date(status.updated*1000).toLocaleDateString(lang==='fa'?'fa-IR':undefined,{dateStyle:'medium'}):'';
@@ -117,7 +118,7 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,defaultVoice,onAccount,o
   <section className={'au-card '+state} aria-live="polite">
    {state==='load'&&<div className="au-line"><CircularProgress size={18}/><span>{L('Checking the audio…')}</span></div>}
    {state==='none'&&<div className="au-head"><span className="au-badge"><GraphicEqRounded/></span><div><strong>{L('No audio yet')}</strong><p>{L('Readers don’t see a Listen button until you make one.')}</p></div></div>}
-   {state==='running'&&<><div className="au-head"><span className="au-badge on"><CircularProgress size={22}/></span><div><strong>{L('Making audio…')}</strong><p>{L('part')+' '+N(Math.min(status!.total,status!.done+1))+' '+L('of')+' '+N(status!.total)+' · '+engineLabel(runEngine)}</p></div><Button className="au-stop" size="small" color="inherit" disabled={busy==='stop'} startIcon={<StopRounded/>} onClick={stop}>{L('Stop')}</Button></div><LinearProgress variant={status!.done?'determinate':'indeterminate'} value={status!.total?status!.done/status!.total*100:0}/></>}
+   {state==='running'&&<><div className="au-head"><span className="au-badge on"><CircularProgress size={22}/></span><div><strong>{L(runEngine==='google_batch'?'Google is preparing the audio…':'Making audio…')}</strong><p>{runEngine==='google_batch'&&status!.done===0?L(status!.batchState==='uploading'?'Uploading the batch…':'Batch submitted. It may take up to 24 hours.'):L('part')+' '+N(Math.min(status!.total,status!.done+1))+' '+L('of')+' '+N(status!.total)+' · '+engineLabel(runEngine)}</p></div><Button className="au-stop" size="small" color="inherit" disabled={busy==='stop'} startIcon={<StopRounded/>} onClick={stop}>{L('Stop')}</Button></div><LinearProgress variant={status!.done?'determinate':'indeterminate'} value={status!.total?status!.done/status!.total*100:0}/></>}
    {state==='ready'&&<><div className="au-head"><span className="au-badge ok"><GraphicEqRounded/></span><div><strong>{L('Audio is ready')}</strong>
      <p>{N(status!.tracks.length)+' '+L(status!.tracks.length===1?'part':'parts')+(mins?' · '+L('about')+' '+N(mins)+' '+L('min'):'')+' · '+engineLabel(status!.engine)+(status!.engine==='offline'||status!.engine==='elevenlabs'?' '+N(speedUsed)+'×':'')+(made?' · '+L('made')+' '+made:'')}</p></div></div>
     <div className="au-actions">
@@ -150,12 +151,15 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,defaultVoice,onAccount,o
    </fieldset>
    <fieldset className="au-group"><legend>{L('Voice')}</legend>
     <div className="au-engines">
-     <label className={'au-opt'+(!eleven?' on':'')}><input type="radio" name={'engine'+language} checked={!eleven} onChange={()=>set({engine:'offline'})}/><span><strong>{L('Offline voice')}</strong><small>{L('Free · made on the server')}</small></span></label>
+     <label className={'au-opt'+(form.engine==='offline'?' on':'')}><input type="radio" name={'engine'+language} checked={form.engine==='offline'} onChange={()=>set({engine:'offline'})}/><span><strong>{L('Offline voice')}</strong><small>{L('Free · made on the server')}</small></span></label>
      <label className={'au-opt'+(eleven?' on':'')+(hasKey?'':' off')}><input type="radio" name={'engine'+language} disabled={!hasKey} checked={eleven} onChange={()=>set({engine:'elevenlabs'})}/><span><strong>ElevenLabs</strong><small>{hasKey?L('Natural voices · on your plan'):L('Needs your ElevenLabs key')}</small></span></label>
+     <label className={'au-opt'+(google?' on':'')+(hasGoogleKey?'':' off')}><input type="radio" name={'engine'+language} disabled={!hasGoogleKey} checked={google} onChange={()=>set({engine:'google_batch'})}/><span><strong>{L('Google Batch')}</strong><small>{hasGoogleKey?L('Lower cost · runs in the background'):L('Needs your Gemini key')}</small></span></label>
     </div>
-    {!hasKey&&<p className="au-hint"><Button size="small" onClick={onAccount}>{L('Add your key in Account')}</Button></p>}
-    {!eleven&&<><div className="au-slider" dir="ltr"><span>{L('Speed')}</span><Slider size="small" min={OFFLINE_SPEED[0]} max={OFFLINE_SPEED[1]} step={.05} value={form.offlineSpeed} onChange={(_,v)=>set({offlineSpeed:v as number})} aria-label={L('Speed')} valueLabelDisplay="auto"/><output>{N(form.offlineSpeed)}×</output></div>
+    {(!hasKey||!hasGoogleKey)&&<p className="au-hint"><Button size="small" onClick={onAccount}>{L('Add your key in Account')}</Button></p>}
+    {form.engine==='offline'&&<><div className="au-slider" dir="ltr"><span>{L('Speed')}</span><Slider size="small" min={OFFLINE_SPEED[0]} max={OFFLINE_SPEED[1]} step={.05} value={form.offlineSpeed} onChange={(_,v)=>set({offlineSpeed:v as number})} aria-label={L('Speed')} valueLabelDisplay="auto"/><output>{N(form.offlineSpeed)}×</output></div>
      <p className="au-hint">{L('1.0 is the natural pace. Slower is clearer for study; faster suits review.')}</p></>}
+    {google&&<div className="au-eleven"><TextField select size="small" label={L('Google model')} value={form.googleModel} onChange={e=>set({googleModel:e.target.value})}><MenuItem value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS</MenuItem><MenuItem value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS</MenuItem></TextField>
+     <TextField select size="small" label={L('Google voice')} value={form.googleVoice} onChange={e=>set({googleVoice:e.target.value})}>{['Charon','Orus','Iapetus','Rasalgethi'].map(v=><MenuItem key={v} value={v}>{v}</MenuItem>)}</TextField><p className="au-hint">{L('Uses your paid Gemini API project. Batch jobs may take up to 24 hours. Listen after it finishes to check names and numbers.')}</p></div>}
     {eleven&&<div className="au-eleven">
      <h4>{L('Your voices')}</h4>
      {!voices&&<div className="au-line"><CircularProgress size={16}/><span>{L('Loading your voices…')}</span></div>}
@@ -177,17 +181,17 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,defaultVoice,onAccount,o
       <Button size="small" onClick={()=>setEleven({...RECOMMENDED})}>{L('Reset to recommended')}</Button>
      </div>}
     </div>}
-    <div className="au-preview"><Button size="small" variant="outlined" startIcon={busy==='preview'?<CircularProgress size={14}/>:playing==='sample'?<PauseRounded/>:<PlayArrowRounded/>} disabled={busy==='preview'||!est||(eleven&&!hasKey)} onClick={preview}>{L('Preview')}</Button><small>{L(eleven?'Reads about 250 characters of the text, and uses a few credits.':'Reads about 250 characters of the text.')}</small></div>
+    {!google&&<div className="au-preview"><Button size="small" variant="outlined" startIcon={busy==='preview'?<CircularProgress size={14}/>:playing==='sample'?<PauseRounded/>:<PlayArrowRounded/>} disabled={busy==='preview'||!est||(eleven&&!hasKey)} onClick={preview}>{L('Preview')}</Button><small>{L(eleven?'Reads about 250 characters of the text, and uses a few credits.':'Reads about 250 characters of the text.')}</small></div>}
    </fieldset>
    {mixed&&<Alert severity="warning" icon={<WarningAmberRounded/>}>{L('Other chapters keep their current voice.')}</Alert>}
    <div className="au-estimate" role="status">{!est?<span>…</span>:nothing?<span>{L('Nothing to make: choose at least one chapter.')}</span>:<>
     <strong>{'≈ '+N(chars)+' '+L('characters')+' · ≈ '+N(minutes(seconds))+' '+L('min of audio')}</strong>
-    <small>{eleven?L('About $0.10 per 1,000 characters on your ElevenLabs plan')+' ≈ $'+num(lang,costUsd(chars)):L('Free · prepared on the server in a few minutes')}</small></>}</div>
+    <small>{eleven?L('About $0.10 per 1,000 characters on your ElevenLabs plan')+' ≈ $'+num(lang,costUsd(chars)):google?L('Billed by Google for input and generated audio tokens. Batch is half the standard rate.'):L('Free · prepared on the server in a few minutes')}</small></>}</div>
    <div className="au-submit">{hasAudio&&<Button onClick={()=>setOpen(false)}>{L('Cancel')}</Button>}
-    <Button variant="contained" disableElevation disabled={!!busy||unsaved||running||nothing||!est||(eleven&&!hasKey)} onClick={go} startIcon={busy==='start'?<CircularProgress size={16} color="inherit"/>:undefined}>{L(label.text).replace('{n}',N(label.n))}</Button></div>
+    <Button variant="contained" disableElevation disabled={!!busy||unsaved||running||nothing||!est||(eleven&&!hasKey)||(google&&!hasGoogleKey)} onClick={go} startIcon={busy==='start'?<CircularProgress size={16} color="inherit"/>:undefined}>{L(label.text).replace('{n}',N(label.n))}</Button></div>
   </section>}
-  <Dialog open={confirm==='start'} onClose={()=>setConfirm(null)} slotProps={{paper:{dir}}} aria-labelledby="au-confirm"><DialogTitle id="au-confirm">{L('Use your ElevenLabs credits?')}</DialogTitle>
-   <DialogContent>{L('This will read about')+' '+N(chars)+' '+L('characters on your ElevenLabs plan')+' (≈ $'+num(lang,costUsd(chars))+'). '+L('It cannot be undone once it starts, but you can stop it.')}</DialogContent>
+  <Dialog open={confirm==='start'} onClose={()=>setConfirm(null)} slotProps={{paper:{dir}}} aria-labelledby="au-confirm"><DialogTitle id="au-confirm">{L(google?'Submit a paid Google batch?':'Use your ElevenLabs credits?')}</DialogTitle>
+   <DialogContent>{google?L('Google bills your paid Gemini project for input and generated audio. Processing may take up to 24 hours. Charges may apply after submission even if you stop the job.'):L('This will read about')+' '+N(chars)+' '+L('characters on your ElevenLabs plan')+' (≈ $'+num(lang,costUsd(chars))+'). '+L('It cannot be undone once it starts, but you can stop it.')}</DialogContent>
    <DialogActions><Button onClick={()=>setConfirm(null)}>{L('Cancel')}</Button><Button variant="contained" disableElevation onClick={()=>void start()}>{L('Make audio')}</Button></DialogActions></Dialog>
   <Dialog open={confirm==='delete'} onClose={()=>setConfirm(null)} slotProps={{paper:{dir}}} aria-labelledby="au-del"><DialogTitle id="au-del">{L('Delete this audio?')}</DialogTitle>
    <DialogContent>{L('Readers will no longer see a Listen button for this language until you make audio again.')}</DialogContent>
