@@ -1,6 +1,6 @@
 import test from'node:test';
 import assert from'node:assert/strict';
-import{actionLabel,changedKeys,chosenKeys,costUsd,formFrom,GOOGLE_STYLE_FA,GOOGLE_VOICES,googleCostUsd,mixesVoices,needsConfirm,pollMs,runPhase,sampleText,settingsOf,staleTitles,startForm}from'../src/audio-form.ts';
+import{actionLabel,changedKeys,chosenKeys,costUsd,formFrom,GOOGLE_STYLE_FA,GOOGLE_VOICES,googleCostUsd,mixesVoices,needsConfirm,pollMs,runPhase,runSeconds,sampleText,settingsOf,staleTitles,startForm}from'../src/audio-form.ts';
 import type{NarrationItem,NarrationStatus,PubDoc}from'../src/types';
 
 const items:NarrationItem[]=[{key:'overview',title:'Overview',chars:1000,narrated:true,stale:false},{key:'c1',title:'One',chars:2000,narrated:true,stale:true},{key:'c2',title:'Two',chars:3000,narrated:false,stale:false}];
@@ -85,4 +85,12 @@ test('all 30 Google voices are offered, each with a style, including the four fi
  assert.equal(GOOGLE_VOICES.length,30);assert.equal(new Set(GOOGLE_VOICES.map(v=>v[0])).size,30);
  assert.ok(GOOGLE_VOICES.every(v=>v[1].length>2&&GOOGLE_STYLE_FA[v[1]]),'every style has a Persian word');
  assert.ok(['Charon','Orus','Iapetus','Rasalgethi'].every(n=>GOOGLE_VOICES.some(v=>v[0]===n)));
+});
+test('minutes follow the engine: the offline Persian voice reads faster, and a chosen speed shortens the audio',()=>{
+ const f=startForm();
+ assert.equal(Math.round(runSeconds(1080,f,'fa')),799);
+ f.offlineSpeed=1.2;assert.equal(Math.round(runSeconds(1080,f,'fa')),666);
+ assert.equal(runSeconds(1080,{...f,offlineSpeed:1},'en'),1080);
+ f.engine='elevenlabs';f.eleven.speed=1.2;assert.equal(runSeconds(1200,f,'fa'),1000);
+ f.engine='google_batch';assert.equal(runSeconds(1200,f,'fa'),1200);
 });

@@ -63,6 +63,13 @@ export function googleCostUsd(model:string,chars:number,seconds:number,{batch=tr
 export const GOOGLE_SAMPLE_CHARS=220;
 // Seconds of audio for this many characters, as the server's estimate counts them (SPEECH_RATE in server/library.py).
 export const speechSeconds=(chars:number,language:string)=>chars/(language==='fa'?10.8:14);
+// Seconds of audio a run makes. The server counts natural voices; the offline Persian voice reads faster (14.6 characters a second
+// against 10.8, measured on this library's audio), and a chosen speed shortens or lengthens the audio. Google has no speed setting.
+export function runSeconds(seconds:number,f:Pick<Form,'engine'|'offlineSpeed'|'eleven'>,language:string):number{
+ if(f.engine==='offline')return seconds*(language==='fa'?10.8/14.6:1)/(f.offlineSpeed||1);
+ if(f.engine==='elevenlabs')return seconds/(f.eleven.speed||1);
+ return seconds;
+}
 // A partial update with a different engine or voice leaves chapters in two voices.
 export function mixesVoices(partial:boolean,status:NarrationStatus|null,engine:Engine,voice:string,defaultVoice:string){
  if(!partial||!status||!status.tracks.length)return false;

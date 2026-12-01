@@ -6,7 +6,7 @@ import{Alert,Button,Checkbox,Chip,CircularProgress,Dialog,DialogActions,DialogCo
 import{CloseRounded,CloudDoneRounded,DeleteOutlineRounded,GraphicEqRounded,PauseRounded,PlayArrowRounded,ReplayRounded,StopRounded,WarningAmberRounded}from'@mui/icons-material';
 import type{Account,ElevenVoice,NarrationEstimate,NarrationStatus,PubDoc}from'./types';
 import{ApiError,cancelNarration,deleteNarration,estimateNarration,myVoiceModels,myVoices,narrate,narrationStatus,saveVoiceKey,startNarration}from'./api';
-import{actionLabel,changedKeys,chosenKeys,charsOf,costUsd,ELEVEN_SPEED,formFrom,GOOGLE_MODELS,GOOGLE_PRICES_DOUBLE,GOOGLE_SAMPLE_CHARS,GOOGLE_STYLE_FA,GOOGLE_VOICES,googleCostUsd,mixesVoices,minutes,needsConfirm,OFFLINE_SPEED,pollMs,RECOMMENDED,runPhase,sampleText,settingsOf,type Form}from'./audio-form.ts';
+import{actionLabel,changedKeys,chosenKeys,charsOf,costUsd,ELEVEN_SPEED,formFrom,GOOGLE_MODELS,GOOGLE_PRICES_DOUBLE,GOOGLE_SAMPLE_CHARS,GOOGLE_STYLE_FA,GOOGLE_VOICES,googleCostUsd,mixesVoices,minutes,needsConfirm,OFFLINE_SPEED,pollMs,RECOMMENDED,runPhase,runSeconds,sampleText,settingsOf,type Form}from'./audio-form.ts';
 import{languages}from'./core';
 import{num,rtl as isRtl,tr}from'./i18n';
 import'./audio.css';
@@ -83,7 +83,7 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
  const dir=isRtl(lang)?'rtl':'ltr',sep=lang==='fa'?'، ':', ';
  // Dollars to the cent. Persian writes the word after the amount, which also keeps a $ sign from landing on the wrong side in right-to-left text.
  const money=(usd:number)=>{const n=Math.max(usd,.01).toLocaleString(lang==='fa'?'fa-IR':'en-US',{minimumFractionDigits:2,maximumFractionDigits:2});return lang==='fa'?n+' دلار':'$'+n;};
- const googleCost=(model:string)=>googleCostUsd(model,chars,seconds);
+ const googleCost=(model:string)=>googleCostUsd(model,chars,seconds),heard=runSeconds(seconds,form,language);
  const pricesDouble=Date.now()<GOOGLE_PRICES_DOUBLE?new Date(GOOGLE_PRICES_DOUBLE).toLocaleDateString(lang==='fa'?'fa-IR':'en-US',{dateStyle:'long',timeZone:'UTC'}):'';
  // ---- preview: a short sample through the same engine and settings, played here
  const player=useRef<HTMLAudioElement|null>(null),[playing,setPlaying]=useState(''),abort=useRef<AbortController|null>(null);
@@ -222,13 +222,13 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
    </fieldset>
    {mixed&&<Alert severity="warning" icon={<WarningAmberRounded/>}>{L('Other chapters keep their current voice.')}</Alert>}
    <div className="au-estimate" role="status">{!est?<span>…</span>:nothing?<span>{L('Nothing to make: choose at least one chapter.')}</span>:<>
-    <strong>{'≈ '+N(chars)+' '+L('characters')+' · ≈ '+N(minutes(seconds))+' '+L('min of audio')+(google?' · ≈ '+money(googleCost(form.googleModel)):'')}</strong>
+    <strong>{'≈ '+N(chars)+' '+L('characters')+' · ≈ '+N(minutes(heard))+' '+L('min of audio')+(google?' · ≈ '+money(googleCost(form.googleModel)):'')}</strong>
     <small>{eleven?L('About $0.10 per 1,000 characters on your ElevenLabs plan')+' ≈ '+money(costUsd(chars)):google?L('Billed to your Gemini project at the Batch price, half Google’s standard rate. Almost all of it is the audio.')+(pricesDouble?' '+L('Google’s prices double on {date}.').replace('{date}',pricesDouble):''):L('Free · prepared on the server in a few minutes')}</small></>}</div>
    <div className="au-submit">{hasAudio&&<Button onClick={()=>setOpen(false)}>{L('Cancel')}</Button>}
     <Button variant="contained" disableElevation disabled={!!busy||unsaved||running||nothing||!est||(eleven&&!hasKey)||(google&&!hasGoogleKey)} onClick={go} startIcon={busy==='start'?<CircularProgress size={16} color="inherit"/>:undefined}>{L(label.text).replace('{n}',N(label.n))}</Button></div>
   </section>}
   <Dialog open={confirm==='start'} onClose={()=>setConfirm(null)} slotProps={{paper:{dir}}} aria-labelledby="au-confirm"><DialogTitle id="au-confirm">{L(google?'Submit a paid Google batch?':'Use your ElevenLabs credits?')}</DialogTitle>
-   <DialogContent>{google?L('Google bills your paid Gemini project about {cost} for about {min} minutes of audio. Processing may take up to 24 hours. Charges may apply after submission even if you stop the job.').replace('{cost}',money(googleCost(form.googleModel))).replace('{min}',N(minutes(seconds))):L('This will read about')+' '+N(chars)+' '+L('characters on your ElevenLabs plan')+' (≈ '+money(costUsd(chars))+'). '+L('It cannot be undone once it starts, but you can stop it.')}</DialogContent>
+   <DialogContent>{google?L('Google bills your paid Gemini project about {cost} for about {min} minutes of audio. Processing may take up to 24 hours. Charges may apply after submission even if you stop the job.').replace('{cost}',money(googleCost(form.googleModel))).replace('{min}',N(minutes(heard))):L('This will read about')+' '+N(chars)+' '+L('characters on your ElevenLabs plan')+' (≈ '+money(costUsd(chars))+'). '+L('It cannot be undone once it starts, but you can stop it.')}</DialogContent>
    <DialogActions><Button onClick={()=>setConfirm(null)}>{L('Cancel')}</Button><Button variant="contained" disableElevation onClick={()=>void start()}>{L('Make audio')}</Button></DialogActions></Dialog>
   <Dialog open={confirm==='delete'} onClose={()=>setConfirm(null)} slotProps={{paper:{dir}}} aria-labelledby="au-del"><DialogTitle id="au-del">{L('Delete this audio?')}</DialogTitle>
    <DialogContent>{L('Readers will no longer see a Listen button for this language until you make audio again.')}</DialogContent>
