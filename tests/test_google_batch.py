@@ -41,3 +41,10 @@ class GoogleBatchTests(unittest.TestCase):
             wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(24000);wav.writeframes(b'\0\0'*24000)
         mp3=google_batch.wav_to_mp3(buffer.getvalue())
         self.assertGreater(len(mp3),100)
+    def test_state_and_output_read_rest_and_sdk_shapes(self):
+        rest={'name':'batches/a','done':True,'metadata':{'state':'BATCH_STATE_SUCCEEDED','output':{'responsesFile':'files/r1'}},'response':{'responsesFile':'files/r1'}}
+        self.assertEqual((google_batch.state(rest),google_batch.output_file(rest)),('SUCCEEDED','files/r1'))
+        self.assertEqual(google_batch.output_file({'metadata':{'output':{'responsesFile':'files/r2'}}}),'files/r2')
+        sdk={'state':'JOB_STATE_FAILED','dest':{'fileName':'files/r3'}}
+        self.assertEqual((google_batch.state(sdk),google_batch.output_file(sdk)),('FAILED','files/r3'))
+        self.assertEqual((google_batch.state({}),google_batch.output_file({})),('',''))

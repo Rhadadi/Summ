@@ -47,6 +47,16 @@ def job(key:str,name:str)->dict:
     with httpx.Client(timeout=60) as client:
         return _check(client.get(BASE+'/v1beta/'+_name(name,'batches'),headers={'x-goog-api-key':key})).json()
 
+def state(job:dict)->str:
+    """SUCCEEDED, FAILED, RUNNING… The REST API says BATCH_STATE_SUCCEEDED; the SDKs say JOB_STATE_SUCCEEDED."""
+    raw=(job.get('metadata') or {}).get('state') or job.get('state') or ''
+    return re.sub(r'^(?:BATCH|JOB)_STATE_','',raw)
+
+def output_file(job:dict)->str:
+    """The finished batch's JSONL of audio: in response (REST), metadata.output, or dest (SDK)."""
+    return ((job.get('response') or {}).get('responsesFile') or ((job.get('metadata') or {}).get('output') or {}).get('responsesFile')
+            or (job.get('dest') or {}).get('fileName') or '')
+
 def cancel(key:str,name:str):
     with httpx.Client(timeout=60) as client:
         _check(client.post(BASE+'/v1beta/'+_name(name,'batches')+':cancel',headers={'x-goog-api-key':key}))

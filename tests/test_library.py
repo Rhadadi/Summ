@@ -204,14 +204,24 @@ class PublishTests(RolesTest):
         self.assertEqual(result.json()['mode'],'upload')
         self.assertIn('/api/library/'+bid+'/art',result.json()['art'])
         self.assertEqual(TestClient(app).get('/api/library/'+bid+'/art').status_code,200)
+# What Google's REST API returns for a finished batch (seen 2026-11-30): BATCH_STATE_, not the SDK's JOB_STATE_.
+GOOGLE_DONE={'name':'batches/x','done':True,'metadata':{'state':'BATCH_STATE_SUCCEEDED','output':{'responsesFile':'files/result'}},'response':{'responsesFile':'files/result'}}
 class NarrationTests(RolesTest):
+    def test_google_batch_failure_is_reported(self):
+        owner,uid=self.owner();bid=owner.post('/api/library',json={'doc':doc()}).json()['id']
+        accounts.save_key(uid,'AIza-fail-key','gemini-flash-latest',None,None)
+        failed={'name':'batches/f','done':True,'metadata':{'state':'BATCH_STATE_FAILED'},'error':{'message':'quota reached'}}
+        with patch('server.google_batch.submit',return_value='batches/f'),patch('server.google_batch.job',return_value=failed):
+            started=owner.post('/api/library/'+bid+'/narration',json={'language':'en','engine':'google_batch','settings':{'model':'gemini-3.8-flash-tts','voice':'Charon'}})
+            self.assertEqual(started.status_code,200,started.text);done=self.wait_done(owner,bid)
+        self.assertEqual(done['status'],'failed');self.assertIn('failed: quota reached',done['error'])
     def test_google_batch_resumes_after_server_restart(self):
         owner,uid=self.owner();bid=owner.post('/api/library',json={'doc':doc()}).json()['id']
         accounts.save_key(uid,'AIza-resume-key','gemini-flash-latest',None,None)
         tracks=library.narration_tracks(doc(),'en','detailed')
         plan={'tracks':tracks,'type':'detailed','partial':False,'settings':{'model':'gemini-3.8-flash-lite-tts','voice':'Charon'}}
         library.q("INSERT INTO narration(book_id,language,status,done,total,tracks,error,updated,run_engine,batch_job,batch_plan,batch_owner) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(bid,'en','running',0,len(tracks),'[]','',time.time(),'google_batch','batches/resume1',json.dumps(plan),uid))
-        with patch('server.google_batch.submit',side_effect=AssertionError('must resume, not submit again')),patch('server.google_batch.job',return_value={'state':'JOB_STATE_SUCCEEDED','dest':{'fileName':'files/result'}}),patch('server.google_batch.results',return_value=[b'WAV']*len(tracks)),patch('server.google_batch.wav_to_mp3',return_value=b'RESUMED'):
+        with patch('server.google_batch.submit',side_effect=AssertionError('must resume, not submit again')),patch('server.google_batch.job',return_value=GOOGLE_DONE),patch('server.google_batch.results',return_value=[b'WAV']*len(tracks)),patch('server.google_batch.wav_to_mp3',return_value=b'RESUMED'):
             library.reset_jobs();done=self.wait_done(owner,bid)
         self.assertEqual(done['status'],'ready');self.assertEqual(done['engine'],'google_batch')
         self.assertEqual(TestClient(app).get(done['tracks'][0]['url']).content,b'RESUMED')
@@ -224,7 +234,7 @@ class NarrationTests(RolesTest):
         gate=threading.Event();seen=[]
         def submit(key,tracks,model,voice):
             seen.append((key,len(tracks),model,voice));gate.wait(3);return 'batches/test-job'
-        with patch('server.google_batch.submit',side_effect=submit),patch('server.google_batch.job',return_value={'state':'JOB_STATE_SUCCEEDED','dest':{'fileName':'files/result'}}),patch('server.google_batch.results',return_value=[b'WAV']*3),patch('server.google_batch.wav_to_mp3',return_value=b'NEW'):
+        with patch('server.google_batch.submit',side_effect=submit),patch('server.google_batch.job',return_value=GOOGLE_DONE),patch('server.google_batch.results',return_value=[b'WAV']*3),patch('server.google_batch.wav_to_mp3',return_value=b'NEW'):
             started=owner.post('/api/library/'+bid+'/narration',json={'language':'en','engine':'google_batch','settings':{'model':'gemini-3.8-flash-tts','voice':'Charon'}})
             self.assertEqual(started.status_code,200,started.text)
             self.assertEqual(started.json()['runEngine'],'google_batch')

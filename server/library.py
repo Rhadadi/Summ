@@ -345,13 +345,13 @@ def _batch_narrate(book_id:str,language:str,key:str):
             try:job=google_batch.job(key,job_name)
             except (httpx.TransportError,ConnectionError,OverflowError):
                 time.sleep(30);continue
-            state=job.get('metadata',{}).get('state') or job.get('state','')
-            if state=='JOB_STATE_SUCCEEDED':break
-            if state in ('JOB_STATE_FAILED','JOB_STATE_CANCELLED','JOB_STATE_EXPIRED'):
+            state=google_batch.state(job)
+            if state=='SUCCEEDED':break
+            if state in ('FAILED','CANCELLED','EXPIRED'):
                 reason=job.get('error') or {};message=reason.get('message','') if isinstance(reason,dict) else str(reason)
-                raise ValueError('Google Batch TTS '+state.removeprefix('JOB_STATE_').lower()+': '+message[:180])
+                raise ValueError('Google Batch TTS '+state.lower()+': '+message[:180])
             time.sleep(30)
-        output=job.get('response',{}).get('responsesFile') or job.get('dest',{}).get('fileName')
+        output=google_batch.output_file(job)
         if not output:raise ValueError('Google finished the batch but returned no result file.')
         while True:
             if pair in _cancel:raise _Cancelled()
