@@ -78,7 +78,7 @@ SITE_TITLE='عصاره — خلاصهٔ کتاب‌های خواندنی'
 
 def site_meta(site:str,books:int,version:int)->str:
     desc='خلاصه‌هایی کوتاه و خوش‌نوشت، برای خواندن یا شنیدن در چند دقیقه.'
-    img=f'{site}/api/site/share.jpg?v=10-{version}';e=lambda s:html.escape(s,quote=True)
+    img=f'{site}/api/site/share.jpg?v=11-{version}';e=lambda s:html.escape(s,quote=True)
     return '\n'.join([f'<title>{e(SITE_TITLE)}</title>',f'<meta name="description" content="{e(desc)}"/>',f'<link rel="canonical" href="{e(site)}/"/>',
         '<meta property="og:type" content="website"/>','<meta property="og:site_name" content="عصاره"/>',
         f'<meta property="og:title" content="{e(SITE_TITLE)}"/>',f'<meta property="og:description" content="{e(desc)}"/>',f'<meta property="og:url" content="{e(site)}/"/>',
@@ -142,11 +142,11 @@ def site_card(covers:list[bytes],cache_dir,key:str)->bytes:
     def say(text,y,f,fill,rtl=True):
         try:d.text((right,y),text,font=f,fill=fill,anchor='ra',direction='rtl' if rtl else None,language='fa' if rtl else None)
         except Exception:d.text((right,y),text,font=f,fill=fill,anchor='ra')
-    # the logo alone, gilded (brand/logo-gilded.png, from public/brand/osareh-gilded.svg). The square app icon stays off
-    # the card: above the name it would read as a dot, making «غصاره».
+    # the logo: the owner's seal, «عصاره» in a manuscript cartouche (brand/logo-seal.png, from public/brand/osareh-seal-*.webp's
+    # master). The square app icon stays off the card: above the name it would read as a dot, making «غصاره».
     top=92
     try:
-        wm=Image.open(Path(__file__).parent/'brand'/'logo-gilded.png').convert('RGBA');wm=wm.crop(wm.getbbox())
+        wm=Image.open(Path(__file__).parent/'brand'/'logo-seal.png').convert('RGBA');wm=wm.crop(wm.getbbox())
         mw=460;mh=int(wm.height*mw/wm.width);wm=wm.resize((mw,mh),Image.LANCZOS);bg.paste(wm,(right-mw+8,top),wm);gap=mh+22
     except Exception:
         say('عصاره',top,font('Vazirmatn-700.ttf',96),cream);gap=150

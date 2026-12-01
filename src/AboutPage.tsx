@@ -29,7 +29,7 @@ const EN={
 export default function AboutPage({lang,navigate}:{lang:string;navigate:(path:string)=>void}){
  const t=lang==='fa'?FA:EN;
  return <article className="about-page" dir={lang==='fa'?'rtl':'ltr'}>
-  <header className="about-head"><div className="about-hero"><img src="/brand/osareh-gilded.svg" alt={lang==='fa'?'عصاره':'Osareh'}/><p>{t.tagline}</p></div><h1>{t.title}</h1><p>{t.lead}</p></header>
+  <header className="about-head"><div className="about-hero"><img src="/brand/osareh-seal-640.webp" srcSet="/brand/osareh-seal-320.webp 320w, /brand/osareh-seal-640.webp 640w, /brand/osareh-seal-960.webp 960w" sizes="(max-width:420px) 78vw, 300px" width={640} height={322} alt={lang==='fa'?'عصاره':'Osareh'}/><p>{t.tagline}</p></div><h1>{t.title}</h1><p>{t.lead}</p></header>
   <div className="about-parts">{t.parts.map(p=><section key={p.title} className="about-part">{p.icon}<div><h2>{p.title}</h2><p>{p.text}</p></div></section>)}</div>
   <div className="about-actions"><button className="about-go" onClick={()=>navigate('/library')}><AutoStoriesOutlined/>{t.library}</button><button className="text-link2" onClick={()=>navigate('/notebook')}>{t.notebook}</button></div>
  </article>;
