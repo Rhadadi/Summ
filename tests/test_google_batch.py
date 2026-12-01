@@ -26,6 +26,26 @@ class GoogleBatchTests(unittest.TestCase):
         self.assertEqual(line['request']['contents'][0]['parts'][0]['text'],text)
         self.assertEqual(line['request']['generation_config']['responseModalities'],['AUDIO'])
         self.assertEqual(line['request']['generation_config']['speechConfig']['voiceConfig']['voice'],'Charon')
+    def test_reading_style_is_sent_only_when_there_is_one(self):
+        part=lambda style:json.loads(google_batch.request_line(0,'متن','Charon',style))['request']['contents'][0]['parts'][0]
+        self.assertEqual(part('Speaking slowly.')['speech_metadata'],{'style':'Speaking slowly.'})
+        self.assertNotIn('speech_metadata',part(''))
+        self.assertEqual(json.loads(google_batch.request_line(0,'متن','Charon'))['request']['contents'][0]['parts'][0]['speech_metadata']['style'],google_batch.DEFAULT_STYLE)
+    def test_library_and_designed_voices_are_accepted_by_id(self):
+        for good in ('Charon','fa-ir-techagent-1','fa-ir-csagent-1','en-us-narrator-12','voice_Ab3-x_9'):self.assertTrue(google_batch.valid_voice(good),good)
+        for bad in ('Nobody','fa','fa-ir','FA-IR-X-1','fa-ir-tech agent','../x','voice_','a'*200):self.assertFalse(google_batch.valid_voice(bad),bad)
+    def test_the_voice_library_is_asked_by_locale_and_trimmed(self):
+        calls=[]
+        def handle(request):
+            calls.append(request)
+            return httpx.Response(200,json={'voices':[{'id':'fa-ir-techagent-1','type':'prebuilt','display_name':'Tech Advisor 1','gender':'female','pitch':'medium','description':'From Mashhad.','sample_audio':'AAAA'},
+                                                       {'id':'bad id'},{'id':'Charon'},{'id':'fa-ir-csagent-1','displayName':'Call Center Agent 1'}]})
+        with patch('server.google_batch.httpx.Client',return_value=httpx.Client(transport=httpx.MockTransport(handle))):
+            voices=google_batch.library_voices('secret','fa')
+        self.assertEqual(calls[0].url.params['language_code'],'fa-IR');self.assertEqual(calls[0].headers['x-goog-api-key'],'secret')
+        self.assertEqual(voices,[{'id':'fa-ir-techagent-1','name':'Tech Advisor 1','gender':'female','pitch':'medium','description':'From Mashhad.'},
+                                 {'id':'fa-ir-csagent-1','name':'Call Center Agent 1','gender':'','pitch':'','description':''}])
+        self.assertEqual(google_batch.library_voices('secret','xx'),[])
     def test_results_follow_keys_not_completion_order(self):
         lines=[{'key':f'part-{i}','response':{'candidates':[{'content':{'parts':[{'inlineData':{'data':base64.b64encode(data).decode(),'mimeType':'audio/wav'}}]}}]}} for i,data in ((1,b'RIFFsecond'),(0,b'RIFFfirst'))]
         payload='\n'.join(json.dumps(x) for x in lines).encode()
@@ -74,6 +94,10 @@ class GoogleBatchTests(unittest.TestCase):
     def test_all_thirty_google_voices_are_offered(self):
         self.assertEqual(len(google_batch.VOICES),30)
         self.assertTrue({'Charon','Orus','Iapetus','Rasalgethi','Sulafat','Achernar'}<=google_batch.VOICES)
+    def test_the_page_starts_from_the_same_reading_style_as_the_server(self):
+        source=(Path(__file__).resolve().parent.parent/'src'/'audio-form.ts').read_text()
+        block=re.search(r'GOOGLE_STYLES=\[(.*?)\] as const',source,re.S).group(1)
+        self.assertEqual(re.search(r"text:'([^']*)'",block).group(1),google_batch.DEFAULT_STYLE)
     def test_the_page_offers_the_same_voices_as_the_server(self):
         source=(Path(__file__).resolve().parent.parent/'src'/'audio-form.ts').read_text()
         block=re.search(r'GOOGLE_VOICES[^=]*=\[(.*?)\];',source,re.S).group(1)

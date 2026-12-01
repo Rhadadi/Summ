@@ -17,6 +17,17 @@ VOICE_STYLES={'Zephyr':'Bright','Puck':'Upbeat','Charon':'Informative','Kore':'F
  'Algenib':'Gravelly','Rasalgethi':'Informative','Laomedeia':'Upbeat','Achernar':'Soft','Alnilam':'Firm','Schedar':'Even','Gacrux':'Mature','Pulcherrima':'Forward',
  'Achird':'Friendly','Zubenelgenubi':'Casual','Vindemiatrix':'Gentle','Sadachbia':'Lively','Sadaltager':'Knowledgeable','Sulafat':'Warm'}
 VOICES=set(VOICE_STYLES)
+# Google's voice library adds voices made for one language and region (fa-ir-techagent-1); a voice designed in the project
+# is voice_…. Both go where a prebuilt name goes.
+_LIBRARY_VOICE=re.compile(r'[a-z]{2,3}(?:-[a-z0-9]{1,16}){2,4}')
+_CUSTOM_VOICE=re.compile(r'voice_[A-Za-z0-9_-]{1,80}')
+def valid_voice(voice:str)->bool:
+    return voice in VOICES or bool(_LIBRARY_VOICE.fullmatch(voice) or _CUSTOM_VOICE.fullmatch(voice))
+# How the voice reads (speech_metadata.style): tone and pace in a few plain words. Google advises describing the delivery,
+# not giving instructions, and leaving accent to the choice of voice.
+DEFAULT_STYLE='Calm and clear, at a steady pace, like an audiobook narrator.'
+# The voice library is listed by full locale; a bare language code finds nothing.
+LOCALES={'fa':'fa-IR','en':'en-US','de':'de-DE','fr':'fr-FR','es':'es-ES','tr':'tr-TR','ar':'ar-EG','zh':'zh-CN'}
 
 def _check(response:httpx.Response,what:str='Google Batch TTS'):
     if response.is_success:return response
@@ -31,12 +42,13 @@ def _name(value:str,prefix:str)->str:
     if not isinstance(value,str) or not re.fullmatch(prefix+r'/[A-Za-z0-9_-]+',value):raise ValueError('Google returned an invalid batch or file name.')
     return value
 
-def _request(text:str,voice:str)->dict:
-    return {'contents':[{'role':'user','parts':[{'text':text,'speech_metadata':{'style':'Clear, calm book narration. Read every word, name, and number.'}}]}],
-            'generation_config':{'responseModalities':['AUDIO'],'speechConfig':{'voiceConfig':{'voice':voice}}}}
+def _request(text:str,voice:str,style:str=DEFAULT_STYLE)->dict:
+    part:dict={'text':text}
+    if style:part['speech_metadata']={'style':style}  # an empty style leaves the delivery to the voice
+    return {'contents':[{'role':'user','parts':[part]}],'generation_config':{'responseModalities':['AUDIO'],'speechConfig':{'voiceConfig':{'voice':voice}}}}
 
-def request_line(index:int,text:str,voice:str)->str:
-    return json.dumps({'key':f'part-{index}','request':_request(text,voice)},ensure_ascii=False,separators=(',',':'))
+def request_line(index:int,text:str,voice:str,style:str=DEFAULT_STYLE)->str:
+    return json.dumps({'key':f'part-{index}','request':_request(text,voice,style)},ensure_ascii=False,separators=(',',':'))
 
 def _audio(parts:list)->tuple[bytes,str]|None:
     found=next((p.get('inlineData') or p.get('inline_data') for p in parts if isinstance(p,dict) and (p.get('inlineData') or p.get('inline_data'))),None)
@@ -50,19 +62,19 @@ def _as_wav(data:bytes,mime:str)->bytes:
     with wave.open(buffer,'wb') as wav:wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(int(rate.group(1)) if rate else 24000);wav.writeframes(data)
     return buffer.getvalue()
 
-def speak(key:str,text:str,model:str,voice:str)->bytes:
+def speak(key:str,text:str,model:str,voice:str,style:str=DEFAULT_STYLE)->bytes:
     """One short ordinary request, to hear a voice before choosing it: the same model, voice and reading style as the batch. Returns MP3."""
-    if model not in MODELS or voice not in VOICES:raise ValueError('Choose a supported Google TTS model and voice.')
+    if model not in MODELS or not valid_voice(voice):raise ValueError('Choose a supported Google TTS model and voice.')
     with httpx.Client(timeout=90) as client:
-        result=_check(client.post(BASE+'/v1beta/models/'+model+':generateContent',headers={'x-goog-api-key':key},json=_request(text,voice)),'Google TTS').json()
+        result=_check(client.post(BASE+'/v1beta/models/'+model+':generateContent',headers={'x-goog-api-key':key},json=_request(text,voice,style)),'Google TTS').json()
     parts=((result.get('candidates') or [{}])[0].get('content') or {}).get('parts') or []
     audio=_audio(parts)
     if not audio:raise ValueError('Google returned no audio for this sample.')
     return wav_to_mp3(_as_wav(*audio))
 
-def submit(key:str,tracks:list[dict],model:str,voice:str)->str:
-    if model not in MODELS or voice not in VOICES:raise ValueError('Choose a supported Google TTS model and voice.')
-    payload=('\n'.join(request_line(i,t['text'],voice) for i,t in enumerate(tracks))+'\n').encode()
+def submit(key:str,tracks:list[dict],model:str,voice:str,style:str=DEFAULT_STYLE)->str:
+    if model not in MODELS or not valid_voice(voice):raise ValueError('Choose a supported Google TTS model and voice.')
+    payload=('\n'.join(request_line(i,t['text'],voice,style) for i,t in enumerate(tracks))+'\n').encode()
     headers={'x-goog-api-key':key}
     with httpx.Client(timeout=120) as client:
         start=_check(client.post(BASE+'/upload/v1beta/files',headers={**headers,'X-Goog-Upload-Protocol':'resumable','X-Goog-Upload-Command':'start','X-Goog-Upload-Header-Content-Length':str(len(payload)),'X-Goog-Upload-Header-Content-Type':'application/jsonl'},json={'file':{'display_name':'Inkling narration'}}))
@@ -72,6 +84,20 @@ def submit(key:str,tracks:list[dict],model:str,voice:str)->str:
         file_name=_name(uploaded.get('file',{}).get('name',''),'files')
         result=_check(client.post(BASE+'/v1beta/models/'+model+':batchGenerateContent',headers=headers,json={'batch':{'display_name':'Inkling narration','input_config':{'file_name':file_name}}})).json()
     return _name(result.get('name',''),'batches')
+
+def library_voices(key:str,language:str)->list[dict]:
+    """Google's voice library for one language (listing is free): each voice's id, name, gender, pitch and Google's description."""
+    locale=LOCALES.get(language)
+    if not locale:return []
+    with httpx.Client(timeout=30) as client:
+        data=_check(client.get(BASE+'/v1beta/voices',params={'language_code':locale,'page_size':30},headers={'x-goog-api-key':key}),'Google voice library').json()
+    out=[]
+    for v in data.get('voices') or []:
+        vid=str(v.get('id') or '')
+        if not valid_voice(vid) or vid in VOICES:continue
+        field=lambda snake,camel,n:str(v.get(snake) or v.get(camel) or '')[:n]
+        out.append({'id':vid,'name':field('display_name','displayName',80) or vid,'gender':field('gender','gender',20),'pitch':field('pitch','pitch',20),'description':field('description','description',300)})
+    return out
 
 def job(key:str,name:str)->dict:
     with httpx.Client(timeout=60) as client:

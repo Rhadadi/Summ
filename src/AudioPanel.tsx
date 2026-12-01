@@ -4,9 +4,9 @@
 import{useEffect,useMemo,useRef,useState}from'react';
 import{Alert,Button,Checkbox,Chip,CircularProgress,Dialog,DialogActions,DialogContent,DialogTitle,FormControlLabel,IconButton,LinearProgress,MenuItem,Slider,Switch,Tab,Tabs,TextField,useMediaQuery}from'@mui/material';
 import{CloseRounded,CloudDoneRounded,DeleteOutlineRounded,GraphicEqRounded,PauseRounded,PlayArrowRounded,ReplayRounded,StopRounded,WarningAmberRounded}from'@mui/icons-material';
-import type{Account,ElevenVoice,NarrationEstimate,NarrationStatus,PubDoc}from'./types';
-import{ApiError,cancelNarration,deleteNarration,estimateNarration,myVoiceModels,myVoices,narrate,narrationStatus,saveVoiceKey,startNarration}from'./api';
-import{actionLabel,changedKeys,chosenKeys,charsOf,costUsd,ELEVEN_SPEED,formFrom,GOOGLE_MODELS,GOOGLE_PRICES_DOUBLE,GOOGLE_SAMPLE_CHARS,GOOGLE_STYLE_FA,GOOGLE_VOICES,googleCostUsd,mixesVoices,minutes,needsConfirm,OFFLINE_SPEED,pollMs,RECOMMENDED,runPhase,runSeconds,sampleText,settingsOf,type Form}from'./audio-form.ts';
+import type{Account,ElevenVoice,Fix,FixReport,GoogleVoice,NarrationEstimate,NarrationStatus,PubDoc}from'./types';
+import{ApiError,cancelNarration,deleteNarration,estimateNarration,googleVoices,myVoiceModels,myVoices,narrate,narrationStatus,pronunciation,savePronunciation,saveVoiceKey,startNarration}from'./api';
+import{actionLabel,changedKeys,chosenKeys,charsOf,costUsd,ELEVEN_SPEED,fixesToSave,formFrom,GOOGLE_MODELS,GOOGLE_PRICES_DOUBLE,GOOGLE_SAMPLE_CHARS,GOOGLE_STYLE_FA,GOOGLE_STYLES,GOOGLE_VOICES,googleCostUsd,mixesVoices,minutes,needsConfirm,OFFLINE_SPEED,pollMs,RECOMMENDED,runPhase,runSeconds,sampleText,sentenceWith,settingsOf,styleChoice,voiceTraits,VOWEL_MARKS,type Form}from'./audio-form.ts';
 import{languages}from'./core';
 import{num,rtl as isRtl,tr}from'./i18n';
 import'./audio.css';
@@ -40,6 +40,11 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
  const[error,setError]=useState(''),[busy,setBusy]=useState(''),[confirm,setConfirm]=useState<'start'|'delete'|null>(null),[listen,setListen]=useState(false),[note,setNote]=useState('');
  const[voices,setVoices]=useState<{list:ElevenVoice[];error:string}|null>(null),[models,setModels]=useState<{id:string;name:string}[]>([]),[custom,setCustom]=useState('');
  const[more,setMore]=useState(false);
+ // What the play buttons and Preview read (null: the start of the chosen chapters), Google's voices for this language, and the
+ // book's pronunciation fixes: as saved (with how often each word occurs) and as being edited.
+ const[tryText,setTryText]=useState<string|null>(null),[gVoices,setGVoices]=useState<{list:GoogleVoice[];error:string}|null>(null);
+ const[fixes,setFixes]=useState<FixReport[]|null>(null),[rows,setRows]=useState<Fix[]>([]),[fixError,setFixError]=useState(''),[fixNote,setFixNote]=useState(''),[fixTick,setFixTick]=useState(0);
+ const lastSay=useRef<{i:number;el:HTMLInputElement}|null>(null);
  const set=(patch:Partial<Form>)=>setForm(f=>({...f,...patch})),setEleven=(patch:Partial<Form['eleven']>)=>setForm(f=>({...f,eleven:{...f.eleven,...patch}}));
  const hasAudio=!!status&&status.tracks.length>0,running=status?.status==='running';
  // ---- status: once, then every 3 s while a run is going
@@ -62,7 +67,7 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
   before.current=status.status;
  },[status]);  // eslint-disable-line react-hooks/exhaustive-deps
  // ---- the server's count of what can be narrated, and which of it is out of date; again whenever a run ends
- useEffect(()=>{let live=true;estimateNarration(bookId,language,type||undefined).then(e=>{if(live)setEst(e);}).catch(()=>{if(live)setEst(null);});return()=>{live=false;};},[bookId,language,type,status?.status,status?.updated]);
+ useEffect(()=>{let live=true;estimateNarration(bookId,language,type||undefined).then(e=>{if(live)setEst(e);}).catch(()=>{if(live)setEst(null);});return()=>{live=false;};},[bookId,language,type,status?.status,status?.updated,fixTick]);
  // ---- ElevenLabs voices and models, fetched on the server with the stored key, only when that engine is chosen
  useEffect(()=>{
   if(form.engine!=='elevenlabs'||!hasKey||voices)return;
@@ -71,6 +76,20 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
   myVoiceModels(language).then(r=>{if(live){setModels(r.models);setForm(f=>f.model?f:{...f,model:r.default});}}).catch(()=>{});
   return()=>{live=false;};
  },[form.engine,hasKey,language]);  // eslint-disable-line react-hooks/exhaustive-deps
+ // ---- Google's voices made for this language (Persian has two), once the Google engine is chosen
+ useEffect(()=>{
+  if(form.engine!=='google_batch'||!hasGoogleKey||gVoices)return;
+  let live=true;
+  googleVoices(language).then(r=>{if(live)setGVoices({list:r.voices,error:r.error||''});}).catch(e=>{if(live)setGVoices({list:[],error:(e as Error).message});});
+  return()=>{live=false;};
+ },[form.engine,hasGoogleKey,language]);  // eslint-disable-line react-hooks/exhaustive-deps
+ // ---- the pronunciation list, when the form opens. Until it loads it cannot be saved, so a failed load never overwrites it.
+ useEffect(()=>{
+  if(!open||fixes)return;
+  let live=true;setFixError('');
+  pronunciation(bookId,language).then(r=>{if(live){setFixes(r.entries);setRows(r.entries.map(({word,say})=>({word,say})));}}).catch(e=>{if(live)setFixError((e as Error).message);});
+  return()=>{live=false;};
+ },[open,bookId,language]);  // eslint-disable-line react-hooks/exhaustive-deps
  // ---- what a run would cover
  const items=est?.items||[],stale=useMemo(()=>items.filter(i=>i.stale),[est]),changed=changedKeys(items,hasAudio);
  // Chapters kept from the current audio belong to one version; another version is made whole.
@@ -85,6 +104,9 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
  const money=(usd:number)=>{const n=Math.max(usd,.01).toLocaleString(lang==='fa'?'fa-IR':'en-US',{minimumFractionDigits:2,maximumFractionDigits:2});return lang==='fa'?n+' دلار':'$'+n;};
  const googleCost=(model:string)=>googleCostUsd(model,chars,seconds),heard=runSeconds(seconds,form,language);
  const pricesDouble=Date.now()<GOOGLE_PRICES_DOUBLE?new Date(GOOGLE_PRICES_DOUBLE).toLocaleDateString(lang==='fa'?'fa-IR':'en-US',{dateStyle:'long',timeZone:'UTC'}):'';
+ // ---- the text to try, and the fixes samples use: the list as it is on screen, saved or not
+ const opening=sampleText(doc,language,type,keys,GOOGLE_SAMPLE_CHARS),trial=(tryText??opening).trim()||opening;
+ const heardFixes=fixesToSave(rows),fixesDirty=!!fixes&&JSON.stringify(heardFixes)!==JSON.stringify(fixes.map(({word,say})=>({word,say})));
  // ---- preview: a short sample through the same engine and settings, played here
  const player=useRef<HTMLAudioElement|null>(null),[playing,setPlaying]=useState(''),abort=useRef<AbortController|null>(null);
  useEffect(()=>()=>{abort.current?.abort();player.current?.pause();},[]);
@@ -93,28 +115,51 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
   player.current?.pause();const a=new Audio(url);player.current=a;a.onended=()=>setPlaying(x=>x===id?'':x);a.onerror=()=>{setPlaying('');setError(L('The sample could not be played.'));};
   setPlaying(id);void a.play().catch(()=>setPlaying(''));
  };
- async function preview(){
+ async function preview(text=trial){
   if(google)return;
-  if(playing==='sample'){player.current?.pause();setPlaying('');return;}
-  const text=sampleText(doc,language,type,keys);if(!text){setError(L('There is nothing to read in this selection.'));return;}
+  if(playing==='sample'&&text===trial){player.current?.pause();setPlaying('');return;}
+  if(!text){setError(L('There is nothing to read in this selection.'));return;}
   setError('');setBusy('preview');abort.current?.abort();abort.current=new AbortController();
-  try{const blob=await narrate(text,language,form.engine==='google_batch'?'offline':form.engine,abort.current.signal,eleven?form.voice||undefined:undefined,settingsOf(form));play(URL.createObjectURL(blob),'sample');}
+  try{const blob=await narrate(text,language,form.engine==='google_batch'?'offline':form.engine,abort.current.signal,eleven?form.voice||undefined:undefined,settingsOf(form),heardFixes);play(URL.createObjectURL(blob),'sample');}
   catch(e){if((e as Error).name!=='AbortError'){setError((e as Error).message);if((e as ApiError).status===412)onAccount();}}finally{setBusy('');}
  }
- // A Google voice: the start of this book read in that voice with the chosen model. The server makes each sample once on the owner's key
- // and keeps it; this page keeps what it heard, so playing a voice again is instant and free.
+ // A Google voice reading the text to try, with the chosen model, reading style and fixes. The server makes each sample once on the
+ // owner's key and keeps it; this page keeps what it heard, so playing a voice again is instant and free.
  const samples=useRef(new Map<string,string>());
  useEffect(()=>()=>{samples.current.forEach(u=>URL.revokeObjectURL(u));},[]);
- async function hearGoogle(voice:string){
+ async function hearGoogle(voice:string,text=trial){
   const id='g:'+voice;
-  if(playing===id){player.current?.pause();setPlaying('');return;}
-  const text=sampleText(doc,language,type,keys,GOOGLE_SAMPLE_CHARS);if(!text){setError(L('There is nothing to read in this selection.'));return;}
-  const k=form.googleModel+'|'+voice+'|'+text,known=samples.current.get(k);
+  if(playing===id&&text===trial){player.current?.pause();setPlaying('');return;}
+  if(!text){setError(L('There is nothing to read in this selection.'));return;}
+  const k=[form.googleModel,voice,form.googleStyle,text,JSON.stringify(heardFixes)].join('|'),known=samples.current.get(k);
   if(known){play(known,id);return;}
   setError('');setBusy(id);abort.current?.abort();abort.current=new AbortController();
-  try{const blob=await narrate(text,language,'google',abort.current.signal,undefined,{model:form.googleModel,voice});const url=URL.createObjectURL(blob);samples.current.set(k,url);play(url,id);}
+  try{const blob=await narrate(text,language,'google',abort.current.signal,undefined,{model:form.googleModel,voice,delivery:form.googleStyle},heardFixes);const url=URL.createObjectURL(blob);samples.current.set(k,url);play(url,id);}
   catch(e){if((e as Error).name!=='AbortError'){setError((e as Error).message);if((e as ApiError).status===412)onAccount();}}finally{setBusy(b=>b===id?'':b);}
  }
+ // ---- pronunciation fixes
+ // A word heard where the book uses it: its first sentence goes into the text to try and is read with the chosen voice.
+ function hearInContext(word:string){
+  const text=sentenceWith(doc,language,type,word)||word.trim();setTryText(text);
+  if(google)void hearGoogle(form.googleVoice,text);else void preview(text);
+ }
+ async function saveFixes(){
+  setBusy('fixes');setError('');setFixNote('');
+  try{
+   const r=await savePronunciation(bookId,language,heardFixes);setFixes(r.entries);setRows(r.entries.map(({word,say})=>({word,say})));setFixTick(t=>t+1);void refresh();
+   setFixNote(L(hasAudio?'Saved. Chapters with these words now count as changed: make them again with Only changed chapters.':'Saved. New audio reads these words as written here.'));
+  }catch(e){setError((e as Error).message);}finally{setBusy('');}
+ }
+ const report=new Map((fixes||[]).map(f=>[f.word,f]));
+ const setRow=(i:number,patch:Partial<Fix>)=>setRows(rs=>rs.map((r,j)=>j===i?{...r,...patch}:r));
+ // Another form of a fixed word (اروتیکی for اروتیک) gets its own row, its spelling started from the fix.
+ const addForm=(r:Fix,text:string)=>setRows(rs=>rs.some(x=>x.word.trim()===text)?rs:[...rs,{word:text,say:r.say.trim()&&text.startsWith(r.word.trim())?r.say.trim()+text.slice(r.word.trim().length):''}]);
+ // A vowel mark goes where the cursor was in the last spelling field (the buttons keep the focus there).
+ const mark=(ch:string)=>{
+  const t=lastSay.current;if(!t||!t.el.isConnected)return;
+  const{i,el}=t,a=el.selectionStart??el.value.length,b=el.selectionEnd??a;setRow(i,{say:el.value.slice(0,a)+ch+el.value.slice(b)});
+  requestAnimationFrame(()=>{el.focus();el.setSelectionRange(a+ch.length,a+ch.length);});
+ };
  // ---- start, stop, delete
  async function start(){
   setConfirm(null);setError('');setNote('');setBusy('start');
@@ -187,15 +232,26 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
      <label className={'au-opt'+(google?' on':'')+(hasGoogleKey?'':' off')}><input type="radio" name={'engine'+language} disabled={!hasGoogleKey} checked={google} onChange={()=>set({engine:'google_batch'})}/><span><strong>{L('Google Batch')}</strong><small>{hasGoogleKey?L('Lower cost · runs in the background'):L('Needs your Gemini key')}</small></span></label>
     </div>
     {(!hasKey||!hasGoogleKey)&&<p className="au-hint"><Button size="small" onClick={onAccount}>{L('Add your key in Account')}</Button></p>}
+    <div className="au-try"><TextField multiline minRows={2} maxRows={6} size="small" fullWidth label={L('Text to try')} value={tryText??opening} onChange={e=>setTryText(e.target.value.slice(0,600))} helperText={L('The play buttons and Preview read this. Put in names or words a voice gets wrong, then compare voices.')} slotProps={{htmlInput:{dir:'auto',maxLength:600}}}/>
+     {tryText!==null&&<button type="button" className="au-link" onClick={()=>setTryText(null)}>{L('Back to the start of the book')}</button>}</div>
     {form.engine==='offline'&&<><div className="au-slider" dir="ltr"><span>{L('Speed')}</span><Slider size="small" min={OFFLINE_SPEED[0]} max={OFFLINE_SPEED[1]} step={.05} value={form.offlineSpeed} onChange={(_,v)=>set({offlineSpeed:v as number})} aria-label={L('Speed')} valueLabelDisplay="auto"/><output>{N(form.offlineSpeed)}×</output></div>
      <p className="au-hint">{L('1.0 is the natural pace. Slower is clearer for study; faster suits review.')}</p></>}
     {google&&<div className="au-eleven">
-     <TextField select size="small" label={L('Google model')} value={form.googleModel} onChange={e=>set({googleModel:e.target.value})} slotProps={{select:{renderValue:v=>GOOGLE_MODELS.find(m=>m.id===v)?.name||String(v)}}}>{GOOGLE_MODELS.map(m=><MenuItem key={m.id} value={m.id}>{m.name}{est&&!nothing&&<span className="au-cost">{'≈ '+money(googleCost(m.id))}</span>}</MenuItem>)}</TextField>
-     <h4>{L('Google voice')}</h4>
+     <TextField select size="small" label={L('Google model')} value={form.googleModel} onChange={e=>set({googleModel:e.target.value})} helperText={L('Flash reads hard words, names and long text better. Flash-Lite costs about a third less.')} slotProps={{select:{renderValue:v=>GOOGLE_MODELS.find(m=>m.id===v)?.name||String(v)}}}>{GOOGLE_MODELS.map(m=><MenuItem key={m.id} value={m.id}>{m.name}{est&&!nothing&&<span className="au-cost">{'≈ '+money(googleCost(m.id))}</span>}</MenuItem>)}</TextField>
+     <TextField select size="small" label={L('Reading style')} value={styleChoice(form.googleStyle)} onChange={e=>{const s=GOOGLE_STYLES.find(x=>x.id===e.target.value);set({googleStyle:s?s.text:'Calm and warm, a little slower than usual.'});}} helperText={L('Tone and pace. It does not change how words are pronounced.')}>
+      {GOOGLE_STYLES.map(s=><MenuItem key={s.id} value={s.id}>{L(s.label)}</MenuItem>)}<MenuItem value="custom">{L('In your own words…')}</MenuItem></TextField>
+     {styleChoice(form.googleStyle)==='custom'&&<TextField size="small" label={L('The reading, described in English')} value={form.googleStyle} onChange={e=>set({googleStyle:e.target.value.slice(0,200)})} helperText={L('For example: Warm and calm, a little slower than usual.')} slotProps={{htmlInput:{dir:'ltr',maxLength:200}}}/>}
+     {!!gVoices?.list.length&&<><h4>{L('Google’s {language} voices').replace('{language}',langName(language,lang))}</h4>
+      <div className="au-voices" role="radiogroup" aria-label={L('Google’s {language} voices').replace('{language}',langName(language,lang))}>
+       {gVoices.list.map(v=><div key={v.id} className={'au-voice'+(form.googleVoice===v.id?' on':'')}><label><input type="radio" name={'gvoice'+language} checked={form.googleVoice===v.id} onChange={()=>set({googleVoice:v.id})}/><span className="au-voice-name" dir="ltr">{v.name}</span><small>{voiceTraits(v,lang)}</small></label>
+        <IconButton size="small" aria-label={L('Hear')+' '+v.name} onClick={()=>void hearGoogle(v.id)}>{busy==='g:'+v.id?<CircularProgress size={18}/>:playing==='g:'+v.id?<PauseRounded/>:<PlayArrowRounded/>}</IconButton></div>)}</div>
+      <p className="au-hint">{L('Google made these for this language. Compare them with the voices below on the same text.')}</p></>}
+     {gVoices?.error&&<p className="au-hint">{L(gVoices.error)}</p>}
+     <h4>{L(gVoices?.list.length?'Google’s general voices':'Google voice')}</h4>
      <div className="au-voices" role="radiogroup" aria-label={L('Google voice')}>
       {GOOGLE_VOICES.map(([name,style])=><div key={name} className={'au-voice'+(form.googleVoice===name?' on':'')}><label><input type="radio" name={'gvoice'+language} checked={form.googleVoice===name} onChange={()=>set({googleVoice:name})}/><span className="au-voice-name" dir="ltr">{name}</span><small>{lang==='fa'?GOOGLE_STYLE_FA[style]||style:style}</small></label>
        <IconButton size="small" aria-label={L('Hear')+' '+name} onClick={()=>void hearGoogle(name)}>{busy==='g:'+name?<CircularProgress size={18}/>:playing==='g:'+name?<PauseRounded/>:<PlayArrowRounded/>}</IconButton></div>)}</div>
-     <p className="au-hint">{L('The play button reads the start of this book in that voice. Each new sample is billed to your Gemini project, well under a cent; playing it again is free.')}</p>
+     <p className="au-hint">{L('The play button reads the text to try in that voice. Each new sample is billed to your Gemini project, well under a cent; playing it again is free.')}</p>
      <p className="au-hint">{L('Uses your paid Gemini API project. Batch jobs may take up to 24 hours. Listen after it finishes to check names and numbers.')}</p></div>}
     {eleven&&<div className="au-eleven">
      <h4>{L('Your voices')}</h4>
@@ -218,14 +274,34 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
       <Button size="small" onClick={()=>setEleven({...RECOMMENDED})}>{L('Reset to recommended')}</Button>
      </div>}
     </div>}
-    {!google&&<div className="au-preview"><Button size="small" variant="outlined" startIcon={busy==='preview'?<CircularProgress size={14}/>:playing==='sample'?<PauseRounded/>:<PlayArrowRounded/>} disabled={busy==='preview'||!est||(eleven&&!hasKey)} onClick={preview}>{L('Preview')}</Button><small>{L(eleven?'Reads about 250 characters of the text, and uses a few credits.':'Reads about 250 characters of the text.')}</small></div>}
+    {!google&&<div className="au-preview"><Button size="small" variant="outlined" startIcon={busy==='preview'?<CircularProgress size={14}/>:playing==='sample'?<PauseRounded/>:<PlayArrowRounded/>} disabled={busy==='preview'||!est||(eleven&&!hasKey)} onClick={()=>void preview()}>{L('Preview')}</Button><small>{L(eleven?'Reads the text to try, and uses a few credits.':'Reads the text to try.')}</small></div>}
+   </fieldset>
+   <fieldset className="au-group au-fixes"><legend>{L('Pronunciation')}</legend>
+    <p className="au-hint">{L('When a voice misreads a word, write it the way it should sound, usually with vowel marks. Every voice uses this list for this book, and only chapters with these words need new audio.')}</p>
+    {/* Each word isolated, so the example reads in order in either direction; the arrow points along the reading. */}
+    <p className="au-hint au-example">{L('For example:')} <bdi>اروتیک</bdi> {dir==='rtl'?'←':'→'} <bdi>اِروتیک</bdi></p>
+    {!fixes?(fixError?<p className="au-hint au-err">{fixError}</p>:<div className="au-line"><CircularProgress size={16}/></div>):<>
+     {rows.map((r,i)=>{const rep=report.get(r.word.trim());return <div key={i} className="au-fix">
+      <TextField size="small" label={L('Word in the text')} value={r.word} onChange={e=>setRow(i,{word:e.target.value})} slotProps={{htmlInput:{dir:'auto',maxLength:60}}}/>
+      <TextField size="small" label={L('Say it as')} value={r.say} onChange={e=>setRow(i,{say:e.target.value})} onFocus={e=>{lastSay.current={i,el:e.target as HTMLInputElement};}} slotProps={{htmlInput:{dir:'auto',maxLength:120}}}/>
+      <span className="au-fix-tools"><IconButton size="small" aria-label={L('Hear it in a sentence')} disabled={!r.word.trim()||(google&&!hasGoogleKey)||(eleven&&!hasKey)} onClick={()=>hearInContext(r.word)}>{busy==='preview'||busy==='g:'+form.googleVoice?<CircularProgress size={16}/>:<PlayArrowRounded fontSize="small"/>}</IconButton>
+       <IconButton size="small" aria-label={L('Remove')} onClick={()=>setRows(rs=>rs.filter((_,j)=>j!==i))}><DeleteOutlineRounded fontSize="small"/></IconButton></span>
+      {rep&&rep.say===r.say.trim()&&<small className="au-fix-found">{rep.count?L('Found {n} times').replace('{n}',N(rep.count)):L('Not in this summary')}
+       {rep.forms.length>0&&<>{' · '+L('Other forms:')}{rep.forms.map(f=><button key={f.text} type="button" className="au-chip" onClick={()=>addForm(r,f.text)} title={L('Add a fix for this form')}><span dir="auto">{f.text}</span>{' ('+N(f.count)+')'}</button>)}</>}</small>}
+     </div>;})}
+     {rows.length>0&&<div className="au-marks" role="group" aria-label={L('Vowel marks')}>{VOWEL_MARKS.map(([ch,name])=><button key={name} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>mark(ch)} aria-label={L(name)} title={L(name)}>{ch==='\u200C'?L('half-space'):'ـ'+ch}</button>)}</div>}
+     <div className="au-fix-actions"><Button size="small" onClick={()=>setRows(rs=>[...rs,{word:'',say:''}])}>{L('Add a word')}</Button><span className="grow"/>
+      <Button size="small" variant="contained" disableElevation disabled={!fixesDirty||!!busy} onClick={()=>void saveFixes()} startIcon={busy==='fixes'?<CircularProgress size={14} color="inherit"/>:undefined}>{L('Save the list')}</Button></div>
+     {fixesDirty&&<p className="au-hint">{L('Samples already use the list as it is here; new audio uses it once saved.')}</p>}
+     {fixNote&&<Alert severity="success" onClose={()=>setFixNote('')}>{fixNote}</Alert>}
+    </>}
    </fieldset>
    {mixed&&<Alert severity="warning" icon={<WarningAmberRounded/>}>{L('Other chapters keep their current voice.')}</Alert>}
    <div className="au-estimate" role="status">{!est?<span>…</span>:nothing?<span>{L('Nothing to make: choose at least one chapter.')}</span>:<>
     <strong>{'≈ '+N(chars)+' '+L('characters')+' · ≈ '+N(minutes(heard))+' '+L('min of audio')+(google?' · ≈ '+money(googleCost(form.googleModel)):'')}</strong>
     <small>{eleven?L('About $0.10 per 1,000 characters on your ElevenLabs plan')+' ≈ '+money(costUsd(chars)):google?L('Billed to your Gemini project at the Batch price, half Google’s standard rate. Almost all of it is the audio.')+(pricesDouble?' '+L('Google’s prices double on {date}.').replace('{date}',pricesDouble):''):L('Free · prepared on the server in a few minutes')}</small></>}</div>
    <div className="au-submit">{hasAudio&&<Button onClick={()=>setOpen(false)}>{L('Cancel')}</Button>}
-    <Button variant="contained" disableElevation disabled={!!busy||unsaved||running||nothing||!est||(eleven&&!hasKey)||(google&&!hasGoogleKey)} onClick={go} startIcon={busy==='start'?<CircularProgress size={16} color="inherit"/>:undefined}>{L(label.text).replace('{n}',N(label.n))}</Button></div>
+    <Button variant="contained" disableElevation disabled={!!busy||unsaved||running||nothing||!est||fixesDirty||(eleven&&!hasKey)||(google&&!hasGoogleKey)} onClick={go} startIcon={busy==='start'?<CircularProgress size={16} color="inherit"/>:undefined}>{L(label.text).replace('{n}',N(label.n))}</Button></div>
   </section>}
   <Dialog open={confirm==='start'} onClose={()=>setConfirm(null)} slotProps={{paper:{dir}}} aria-labelledby="au-confirm"><DialogTitle id="au-confirm">{L(google?'Submit a paid Google batch?':'Use your ElevenLabs credits?')}</DialogTitle>
    <DialogContent>{google?L('Google bills your paid Gemini project about {cost} for about {min} minutes of audio. Processing may take up to 24 hours. Charges may apply after submission even if you stop the job.').replace('{cost}',money(googleCost(form.googleModel))).replace('{min}',N(minutes(heard))):L('This will read about')+' '+N(chars)+' '+L('characters on your ElevenLabs plan')+' (≈ '+money(costUsd(chars))+'). '+L('It cannot be undone once it starts, but you can stop it.')}</DialogContent>

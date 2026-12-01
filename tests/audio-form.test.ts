@@ -1,6 +1,6 @@
 import test from'node:test';
 import assert from'node:assert/strict';
-import{actionLabel,changedKeys,chosenKeys,costUsd,formFrom,GOOGLE_STYLE_FA,GOOGLE_VOICES,googleCostUsd,mixesVoices,needsConfirm,pollMs,runPhase,runSeconds,sampleText,settingsOf,staleTitles,startForm}from'../src/audio-form.ts';
+import{actionLabel,changedKeys,chosenKeys,costUsd,DEFAULT_STYLE,fixesToSave,formFrom,GOOGLE_STYLE_FA,GOOGLE_STYLES,GOOGLE_VOICES,googleCostUsd,mixesVoices,needsConfirm,pollMs,runPhase,runSeconds,sampleText,sentenceWith,settingsOf,staleTitles,startForm,styleChoice,voiceTraits}from'../src/audio-form.ts';
 import type{NarrationItem,NarrationStatus,PubDoc}from'../src/types';
 
 const items:NarrationItem[]=[{key:'overview',title:'Overview',chars:1000,narrated:true,stale:false},{key:'c1',title:'One',chars:2000,narrated:true,stale:true},{key:'c2',title:'Two',chars:3000,narrated:false,stale:false}];
@@ -21,10 +21,34 @@ test('settings: offline sends a speed only; ElevenLabs sends the voice and model
 });
 test('Google Batch sends a supported model and voice and asks before billing',()=>{
  const f=startForm();f.engine='google_batch';f.googleModel='gemini-3.8-flash-lite-tts';f.googleVoice='Charon';
- assert.deepEqual(settingsOf(f),{model:'gemini-3.8-flash-lite-tts',voice:'Charon'});
+ assert.deepEqual(settingsOf(f),{model:'gemini-3.8-flash-lite-tts',voice:'Charon',delivery:DEFAULT_STYLE});
  assert.equal(needsConfirm('google_batch',100),true);
  const again=formFrom(status({engine:'google_batch',settings:{model:'gemini-3.8-flash-tts',voice:'Orus'}}),false);
- assert.equal(again.engine,'google_batch');assert.equal(again.googleVoice,'Orus');
+ assert.equal(again.engine,'google_batch');assert.equal(again.googleVoice,'Orus');assert.equal(again.googleStyle,DEFAULT_STYLE);  // audio from before styles
+ const quiet=formFrom(status({engine:'google_batch',settings:{voice:'fa-ir-techagent-1',delivery:''}}),false);
+ assert.equal(quiet.googleVoice,'fa-ir-techagent-1');assert.equal(quiet.googleStyle,'');assert.equal(settingsOf(quiet).delivery,'');
+});
+test('a reading style is one of the presets, or the editor’s own words',()=>{
+ assert.equal(DEFAULT_STYLE,GOOGLE_STYLES[0].text);
+ for(const s of GOOGLE_STYLES)assert.equal(styleChoice(s.text),s.id);
+ assert.equal(styleChoice(''),'none');assert.equal(styleChoice('  Speaking slowly and clearly. '),'slow');assert.equal(styleChoice('Whispering.'),'custom');
+});
+test('Google’s library voices are described by gender, pitch and city',()=>{
+ const v={id:'fa-ir-csagent-1',name:'Call Center Agent 1',gender:'male',pitch:'low',description:'Mid 30s Billing support specialist from Isfahan. Speaks Persian.'};
+ assert.equal(voiceTraits(v,'fa'),'مرد · صدای بم · اصفهان');
+ assert.equal(voiceTraits(v,'en'),'male · low pitch · Isfahan');
+ assert.equal(voiceTraits({...v,pitch:'',description:'Speaks Persian.'},'fa'),'مرد');
+});
+test('only complete fixes that change something are saved or heard',()=>{
+ assert.deepEqual(fixesToSave([{word:' اروتیک ',say:'اِروتیک '},{word:'',say:'x'},{word:'a',say:''},{word:'same',say:'same'}]),[{word:'اروتیک',say:'اِروتیک'}]);
+});
+test('a fix is heard in the first sentence that has the word, cut short around it when long',()=>{
+ const doc={title:{fa:'ک'},chapters:[{id:'c1',title:{fa:'یک'}},{id:'c2',title:{fa:'دو'}}],versions:[{language:'fa',type:'t',label:'',overview:{paragraphs:[{text:'جملهٔ اول. جملهٔ دوم'}],takeaways:[]},
+  chapters:{c1:{paragraphs:[{text:'تصویر اروتیک',image:{path:'/x.png',alt:''}},{text:'آغاز. ادبیات **اروتیک** در ایران! پایان.'}]},c2:{paragraphs:[{text:'واژه '.repeat(80)+'اروتیک '+'واژه '.repeat(80)}]}}}]} as unknown as PubDoc;
+ assert.equal(sentenceWith(doc,'fa','t','اروتیک'),'ادبیات اروتیک در ایران!');
+ const long={...doc,chapters:[doc.chapters[1]]} as PubDoc,cut=sentenceWith(long,'fa','t','اروتیک',100);
+ assert.ok(cut.includes('اروتیک')&&cut.length<=100,cut);
+ assert.equal(sentenceWith(doc,'fa','t','نیست'),'');assert.equal(sentenceWith(doc,'fa','t','  '),'');
 });
 test('regenerate starts from the settings the audio was made with',()=>{
  const f=formFrom(status({engine:'elevenlabs',settings:{voice:'v1',speed:.9,stability:.3}}),true);

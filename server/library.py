@@ -5,7 +5,7 @@ import httpx
 from pathlib import Path
 from typing import Annotated,Literal
 from pydantic import BaseModel,ConfigDict,Field,StringConstraints,model_validator
-from . import accounts,audio,google_batch
+from . import accounts,audio,google_batch,pronounce
 from .reviews import Review
 from .inline import strip_inline
 from .names import names_for
@@ -13,7 +13,8 @@ Language=Literal['en','fa','de','ar','es','fr','tr','zh']
 MAX_DOC=4_000_000
 SCHEMA='''CREATE TABLE IF NOT EXISTS library(id TEXT PRIMARY KEY,slug TEXT UNIQUE NOT NULL,owner_id TEXT NOT NULL,title TEXT NOT NULL,author TEXT NOT NULL DEFAULT '',doc TEXT NOT NULL,visibility TEXT NOT NULL,cover_type TEXT,created REAL NOT NULL,updated REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS narration(book_id TEXT NOT NULL REFERENCES library(id) ON DELETE CASCADE,language TEXT NOT NULL,status TEXT NOT NULL,done INTEGER NOT NULL DEFAULT 0,total INTEGER NOT NULL DEFAULT 0,tracks TEXT NOT NULL DEFAULT '[]',error TEXT NOT NULL DEFAULT '',updated REAL NOT NULL,PRIMARY KEY(book_id,language));
-CREATE TABLE IF NOT EXISTS slug_alias(slug TEXT PRIMARY KEY,book_id TEXT NOT NULL REFERENCES library(id) ON DELETE CASCADE);'''
+CREATE TABLE IF NOT EXISTS slug_alias(slug TEXT PRIMARY KEY,book_id TEXT NOT NULL REFERENCES library(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS pronunciation(book_id TEXT NOT NULL REFERENCES library(id) ON DELETE CASCADE,language TEXT NOT NULL,entries TEXT NOT NULL DEFAULT '[]',updated REAL NOT NULL,PRIMARY KEY(book_id,language));'''
 class Strict(BaseModel):model_config=ConfigDict(extra='forbid')
 class Figure(Strict):
     name:str=Field(pattern=r'^[a-z0-9][a-z0-9._-]{0,60}\.(?:png|jpe?g|webp)$');alt:str=Field(default='',max_length=300)
@@ -227,29 +228,34 @@ def _version(doc:dict,language:str,kind:str|None)->dict:
     version=next((v for v in doc['versions'] if v['language']==language and (kind is None or v['type']==kind)),None)
     if not version:raise accounts.AccountError(404,'No summary exists in this language.')
     return version
+class Fix(Strict):
+    """One pronunciation fix: the word as the summary writes it, and how to write it so the voice reads it right."""
+    word:str=Field(min_length=1,max_length=60);say:str=Field(min_length=1,max_length=120)
 class VoiceSettingsBody(Strict):
-    voice:str|None=Field(default=None,pattern=r'^[A-Za-z0-9]{1,64}$');model:str|None=Field(default=None,pattern=r'^[a-z0-9_.-]{3,60}$')
+    voice:str|None=Field(default=None,pattern=r'^[A-Za-z0-9_-]{1,96}$');model:str|None=Field(default=None,pattern=r'^[a-z0-9_.-]{3,60}$')
     speed:float|None=Field(default=None,ge=0.7,le=1.5);stability:float|None=Field(default=None,ge=0,le=1);similarity:float|None=Field(default=None,ge=0,le=1);style:float|None=Field(default=None,ge=0,le=1);speakerBoost:bool|None=None
+    delivery:str|None=Field(default=None,max_length=200)  # Google: how the voice reads, in a few words ('' leaves it to the voice)
 def clean_settings(body:VoiceSettingsBody|None,engine:str)->dict:
     """Only the fields the owner set, checked for the chosen engine (ElevenLabs speed is 0.7 to 1.2, offline 0.7 to 1.5; the rest is ElevenLabs only)."""
     got=body.model_dump(exclude_none=True) if body else {}
     if engine=='offline':return {'speed':got['speed']} if 'speed' in got else {}
     if engine=='google_batch':
         model=got.get('model','gemini-3.8-flash-tts');voice=got.get('voice','Charon')
-        if model not in google_batch.MODELS or voice not in google_batch.VOICES:raise accounts.AccountError(422,'Choose a supported Google TTS model and voice.')
-        return {'model':model,'voice':voice}
+        if model not in google_batch.MODELS or not google_batch.valid_voice(voice):raise accounts.AccountError(422,'Choose a supported Google TTS model and voice.')
+        return {'model':model,'voice':voice,'delivery':' '.join(got.get('delivery',google_batch.DEFAULT_STYLE).split())}
     if got.get('speed',1)>1.2:raise accounts.AccountError(422,'ElevenLabs reads at most 1.2 times faster. Pick a speed between 0.7 and 1.2.')
     return got
 def _hash(text:str)->str:return hashlib.sha256(text.encode()).hexdigest()[:16]
-def voice_sample(user_id:str,model:str,voice:str,text:str,make)->bytes:
-    """A Google voice sample, made once per person, model, voice and text, then kept (the newest 300), so hearing it again costs nothing."""
-    folder=_dir('voice-samples');path=folder/(hashlib.sha256('\n'.join((user_id,model,voice,text)).encode()).hexdigest()[:32]+'.mp3')
+def voice_sample(user_id:str,model:str,voice:str,text:str,make,style:str=google_batch.DEFAULT_STYLE)->bytes:
+    """A Google voice sample, made once per person, model, voice, reading style and text, then kept (the newest 300), so hearing it again costs nothing."""
+    folder=_dir('voice-samples');path=folder/(hashlib.sha256('\n'.join((user_id,model,voice,style,text)).encode()).hexdigest()[:32]+'.mp3')
     if path.is_file():return path.read_bytes()
     data=make();part=path.with_suffix('.part');part.write_bytes(data);part.replace(path)
     for old in sorted(folder.glob('*.mp3'),key=lambda f:f.stat().st_mtime)[:-300]:old.unlink(missing_ok=True)
     return data
-def narration_items(doc:dict,language:str,kind:str|None)->list[dict]:
-    """What can be narrated: the overview, then each chapter. hash is of the spoken (marker-free) text, so a bold-only edit leaves the audio up to date."""
+def narration_items(doc:dict,language:str,kind:str|None,fixes:list[dict]|None=None)->list[dict]:
+    """What can be narrated: the overview, then each chapter. hash is of the spoken (marker-free) text, so a bold-only edit leaves the audio up to date.
+    fixes are the book's pronunciation fixes; they are part of the spoken text, so a chapter with a newly fixed word counts as changed."""
     version=_version(doc,language,kind)
     items=[]
     if version.get('overview'):items.append({'key':'overview','title':'Overview','chapterId':None,'text':'\n\n'.join(_say(p) for p in version['overview']['paragraphs'])})
@@ -258,7 +264,7 @@ def narration_items(doc:dict,language:str,kind:str|None)->list[dict]:
         if body:
             title=c['title'].get(language) or next(iter(c['title'].values()))
             items.append({'key':c['id'],'title':title,'chapterId':c['id'],'text':title+'.\n\n'+'\n\n'.join(_say(p) for p in body['paragraphs'])})
-    for item in items:item['hash']=_hash(item['text']);item['chars']=len(item['text'])
+    for item in items:item['text']=pronounce.apply(item['text'],fixes);item['hash']=_hash(item['text']);item['chars']=len(item['text'])
     return items
 def split_item(item:dict)->list[dict]:
     """One narration track per item, or several when a chapter is long (each under about 4000 characters)."""
@@ -268,13 +274,26 @@ def split_item(item:dict)->list[dict]:
         current+=('\n\n' if current else '')+para[:4400]
     if current:tracks.append({**item,'text':current})
     return tracks
-def narration_tracks(doc:dict,language:str,kind:str|None)->list[dict]:
-    return [t for item in narration_items(doc,language,kind) for t in split_item(item)]
+def narration_tracks(doc:dict,language:str,kind:str|None,fixes:list[dict]|None=None)->list[dict]:
+    return [t for item in narration_items(doc,language,kind,fixes) for t in split_item(item)]
+def pronunciations(book_id:str,language:str)->list[dict]:
+    rows=q('SELECT entries FROM pronunciation WHERE book_id=? AND language=?',(book_id,language));return json.loads(rows[0][0]) if rows else []
+def pronunciation_report(book_id:str,language:str)->dict:
+    """The fixes with how often each word appears in the text that would be narrated (the version of the current audio, or the first)."""
+    doc=get(book_id)['doc'];row=_row(book_id,language)
+    try:items=narration_items(doc,language,(row[6] if row else '') or None)
+    except accounts.AccountError:items=[]
+    return {'entries':pronounce.found([i['text'] for i in items],pronunciations(book_id,language))}
+def save_pronunciations(book_id:str,language:str,entries:list[dict])->dict:
+    try:clean=pronounce.clean(entries)
+    except ValueError as e:raise accounts.AccountError(422,str(e)) from None
+    q("INSERT INTO pronunciation(book_id,language,entries,updated) VALUES(?,?,?,?) ON CONFLICT(book_id,language) DO UPDATE SET entries=excluded.entries,updated=excluded.updated",(book_id,language,json.dumps(clean,ensure_ascii=False),time.time()))
+    return pronunciation_report(book_id,language)
 def _row(book_id:str,language:str):
     rows=q('SELECT status,done,total,tracks,error,engine,type,settings,updated FROM narration WHERE book_id=? AND language=?',(book_id,language));return rows[0] if rows else None
-def _stale(doc:dict,language:str,vtype:str,manifest:list[dict])->tuple[list[dict],list[str]]:
+def _stale(doc:dict,language:str,vtype:str,manifest:list[dict],fixes:list[dict]|None=None)->tuple[list[dict],list[str]]:
     """(items, keys whose audio was made from different text). Entries without a hash (older audio) count as up to date."""
-    try:items=narration_items(doc,language,vtype or None)
+    try:items=narration_items(doc,language,vtype or None,fixes)
     except accounts.AccountError:return [],[]
     made={}
     for m in manifest:made.setdefault(m.get('chapterId') or 'overview',m.get('hash'))
@@ -286,7 +305,7 @@ def _stale(doc:dict,language:str,vtype:str,manifest:list[dict])->tuple[list[dict
 SPEECH_RATE={'fa':10.8}
 def estimate(book_id:str,language:str,kind:str|None,chapters:list[str]|None)->dict:
     doc=get(book_id)['doc'];row=_row(book_id,language)
-    items,_=_stale(doc,language,(row[6] if row else '') if kind is None else _version(doc,language,kind)['type'],json.loads(row[3]) if row else [])
+    items,_=_stale(doc,language,(row[6] if row else '') if kind is None else _version(doc,language,kind)['type'],json.loads(row[3]) if row else [],pronunciations(book_id,language))
     if not items:_version(doc,language,kind)  # raises 404 when there is no such version
     if chapters is not None and {c for c in chapters}-{i['key'] for i in items}:raise accounts.AccountError(422,'One of the chosen chapters is not in this summary.')
     chosen=[i for i in items if chapters is None or i['key'] in chapters]
@@ -297,7 +316,7 @@ _active:dict[tuple[str,str],dict]={}
 def start_narration(book_id:str,language:str,kind:str|None,engine:str='offline',voice:tuple[str,str]|None=None,chapters:list[str]|None=None,settings:dict|None=None,google:tuple[str,str]|None=None):
     """Narration uses the local voice, ElevenLabs, or the editor's Gemini Batch key.
     chapters picks which items to (re)make; the others keep their current files. A run keeps the old audio (and its Listen button) until its new files are complete."""
-    doc=get(book_id)['doc'];items=narration_items(doc,language,kind);vtype=_version(doc,language,kind)['type'];settings=settings or {}
+    doc=get(book_id)['doc'];items=narration_items(doc,language,kind,pronunciations(book_id,language));vtype=_version(doc,language,kind)['type'];settings=settings or {}
     if (book_id,language) in _running:raise accounts.AccountError(409,'Narration is already being prepared.')
     if engine=='elevenlabs' and not voice:raise accounts.AccountError(412,'Add your ElevenLabs key in Account first.')
     if engine=='google_batch' and not google:raise accounts.AccountError(412,'Add your Gemini API key in Account first. Google Batch TTS requires a paid Gemini project.')
@@ -345,7 +364,7 @@ def _batch_narrate(book_id:str,language:str,key:str):
         job_name,raw=state[0];plan=json.loads(raw);tracks=plan['tracks'];settings=plan['settings']
         if not job_name:
             if pair in _cancel:raise _Cancelled()
-            job_name=google_batch.submit(key,tracks,settings['model'],settings['voice'])
+            job_name=google_batch.submit(key,tracks,settings['model'],settings['voice'],settings.get('delivery',google_batch.DEFAULT_STYLE))
             q('UPDATE narration SET batch_job=?,updated=? WHERE book_id=? AND language=?',(job_name,time.time(),*pair))
         while True:
             if pair in _cancel:
@@ -414,7 +433,7 @@ def narration_status(book_id:str,language:str,detail:bool=False)->dict:
         running=q('SELECT run_engine,batch_job FROM narration WHERE book_id=? AND language=?',(book_id,language))[0]
         out['runEngine']=running[0] or _active.get((book_id,language),{}).get('engine',engine)
         if running[0]=='google_batch':out['batchState']='submitted' if running[1] else 'uploading'
-    if detail:out['settings']=json.loads(settings or '{}');out['staleChapters']=_stale(get(book_id)['doc'],language,vtype,manifest)[1]
+    if detail:out['settings']=json.loads(settings or '{}');out['staleChapters']=_stale(get(book_id)['doc'],language,vtype,manifest,pronunciations(book_id,language))[1]
     return out
 def audio_path(book_id:str,language:str,name:str)->Path|None:
     if not re.fullmatch(r'(?:\d{1,4}|[0-9a-f]{8}-\d{1,4})\.mp3',name) or not re.fullmatch(r'[a-z]{2}',language):return None

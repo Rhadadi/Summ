@@ -1,4 +1,4 @@
-import type{Frame}from'./frame.ts';import type{BookRequest,MailingOverview,RelatedBook,HomeConfig,Review,ArtResult,Account,AppConfig,BookInfo,NarrationStatus,People,PubBook,PubDoc,Chapter,GoogleBookEdition,Guide,Settings,Summary,Overview,SummarySection,VoiceSettings,NarrationEstimate,ElevenVoice}from './types';
+import type{Frame}from'./frame.ts';import type{BookRequest,MailingOverview,RelatedBook,HomeConfig,Review,ArtResult,Account,AppConfig,BookInfo,NarrationStatus,People,PubBook,PubDoc,Chapter,GoogleBookEdition,Guide,Settings,Summary,Overview,SummarySection,VoiceSettings,NarrationEstimate,ElevenVoice,Fix,FixReport,GoogleVoice}from './types';
 export class ApiError extends Error{constructor(message:string,readonly status:number){super(message);}}
 // The reason the server gave: a sentence, or a list of schema problems turned into one. Never just the bare status code.
 export const detailText=(detail:unknown,status:number)=>typeof detail==='string'?detail:Array.isArray(detail)&&detail.length?detail.slice(0,3).map((d:{loc?:unknown[];msg?:string})=>[...(d.loc||[]).filter(x=>x!=='body'),d.msg||'invalid'].join(' › ')).join('; '):'The server refused this ('+status+').';
@@ -38,7 +38,8 @@ async function binary(path:string,init:RequestInit):Promise<Blob>{
 const post=(body:unknown,signal?:AbortSignal):RequestInit=>({method:'POST',headers:{'Content-Type':'application/json','X-Summ-Request':'1'},body:JSON.stringify(body),signal:signal||AbortSignal.timeout(300000)});
 export const coverImage=(src:string)=>binary('cover?'+new URLSearchParams({src}),{signal:AbortSignal.timeout(30000)});
 export const pdfReport=(doc:unknown)=>binary('pdf',post(doc));
-export const narrate=(text:string,language:string,engine:'offline'|'elevenlabs'|'google',signal?:AbortSignal,voice?:string,settings?:VoiceSettings)=>binary('audio',post({text,language,engine,...(voice?{voice}:{}),...(settings&&Object.keys(settings).length?{settings}:{})},signal));
+export const narrate=(text:string,language:string,engine:'offline'|'elevenlabs'|'google',signal?:AbortSignal,voice?:string,settings?:VoiceSettings,fixes?:Fix[])=>binary('audio',post({text,language,engine,...(voice?{voice}:{}),...(settings&&Object.keys(settings).length?{settings}:{}),...(fixes?.length?{fixes}:{})},signal));
+export const googleVoices=(language:string)=>call<{voices:GoogleVoice[];error?:string}>('me/google-voices?language='+encodeURIComponent(language));
 export const myVoices=()=>call<{voices:ElevenVoice[];hasKey:boolean;default?:string;error?:string}>('me/voices');
 export const myVoiceModels=(language:string)=>call<{models:{id:string;name:string}[];default:string}>('me/voice-models?language='+encodeURIComponent(language));
 // ---- editors and the public library
@@ -62,6 +63,8 @@ export const startNarration=(id:string,language:string,type?:string,engine:'offl
 // detail=1 (editors) adds staleChapters and the settings the audio was made with.
 export const narrationStatus=(id:string,language:string,detail=false)=>call<NarrationStatus>('library/'+id+'/narration/'+language+(detail?'?detail=1':''));
 export const estimateNarration=(id:string,language:string,type?:string,chapters?:string[])=>call<NarrationEstimate>('library/'+id+'/narration/estimate',{body:{language,type,...(chapters?{chapters}:{})}});
+export const pronunciation=(id:string,language:string)=>call<{entries:FixReport[]}>('library/'+id+'/pronunciation/'+language);
+export const savePronunciation=(id:string,language:string,entries:Fix[])=>call<{entries:FixReport[]}>('library/'+id+'/pronunciation/'+language,{method:'PUT',body:{entries}});
 export const cancelNarration=(id:string,language:string)=>call<NarrationStatus>('library/'+id+'/narration/'+language+'/cancel',{body:{}});
 export const deleteNarration=(id:string,language:string)=>call<NarrationStatus>('library/'+id+'/narration/'+language,{method:'DELETE'});
 export const summaryKey=(book:string,hash:string,c:Chapter,s:Settings,model='')=>[book,hash,c.id,c.title,c.blocks.map(b=>b.id).join(','),s.depth,s.purpose,s.language,s.review,model,'v2'].join(':');

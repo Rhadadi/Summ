@@ -1,5 +1,5 @@
 // The logic behind the Audio panel, kept free of React so it can be tested: what a run covers, what it sends, what it costs.
-import type{NarrationItem,NarrationStatus,PubDoc,VoiceSettings}from'./types';
+import type{Fix,GoogleVoice,NarrationItem,NarrationStatus,PubDoc,VoiceSettings}from'./types';
 import{plainInline}from'./inline.ts';
 // What the Audio panel needs from the app: whether an ElevenLabs key is saved, the default voice, and how to open Account or update it.
 export interface AudioEnv{hasKey:boolean;hasGoogleKey:boolean;defaultVoice:string;onAccount:()=>void;onVoice:(a:import('./types').Account)=>void}
@@ -11,8 +11,8 @@ export const RECOMMENDED={speed:1,stability:.55,similarity:.8,style:0,speakerBoo
 export const OFFLINE_SPEED=[.8,1.3] as const,ELEVEN_SPEED=[.7,1.2] as const;
 export const CONFIRM_ABOVE=10000;
 export const USD_PER_1000=0.10;
-export interface Form{engine:Engine;scope:Scope;picked:string[];offlineSpeed:number;voice:string;model:string;googleModel:string;googleVoice:string;eleven:typeof RECOMMENDED}
-export const startForm=():Form=>({engine:'offline',scope:'all',picked:[],offlineSpeed:1,voice:'',model:'',googleModel:'gemini-3.8-flash-tts',googleVoice:'Charon',eleven:{...RECOMMENDED}});
+export interface Form{engine:Engine;scope:Scope;picked:string[];offlineSpeed:number;voice:string;model:string;googleModel:string;googleVoice:string;googleStyle:string;eleven:typeof RECOMMENDED}
+export const startForm=():Form=>({engine:'offline',scope:'all',picked:[],offlineSpeed:1,voice:'',model:'',googleModel:'gemini-3.8-flash-tts',googleVoice:'Charon',googleStyle:DEFAULT_STYLE,eleven:{...RECOMMENDED}});
 const round=(n:number)=>Math.round(n*100)/100;
 // Items whose audio is missing or was made from earlier text. Only meaningful once some audio exists.
 export const changedKeys=(items:NarrationItem[],hasAudio:boolean)=>hasAudio?items.filter(i=>i.stale||!i.narrated).map(i=>i.key):[];
@@ -26,7 +26,7 @@ export const charsOf=(items:NarrationItem[],keys:string[]|undefined)=>items.filt
 // What the server is sent. Offline takes a speed only; ElevenLabs takes everything, with the voice and model only when chosen.
 export function settingsOf(f:Form):VoiceSettings{
  if(f.engine==='offline')return{speed:round(f.offlineSpeed)};
- if(f.engine==='google_batch')return{model:f.googleModel,voice:f.googleVoice};
+ if(f.engine==='google_batch')return{model:f.googleModel,voice:f.googleVoice,delivery:f.googleStyle};
  const e=f.eleven;return{...(f.voice?{voice:f.voice}:{}),...(f.model?{model:f.model}:{}),speed:round(e.speed),stability:round(e.stability),similarity:round(e.similarity),style:round(e.style),speakerBoost:e.speakerBoost};
 }
 // The form that made the existing audio, so Regenerate starts from the same choices.
@@ -36,7 +36,7 @@ export function formFrom(status:NarrationStatus|null,hasKey:boolean):Form{
   f.engine='elevenlabs';f.voice=s.voice||'';f.model=s.model||'';
   f.eleven={speed:s.speed??1,stability:s.stability??RECOMMENDED.stability,similarity:s.similarity??RECOMMENDED.similarity,style:s.style??RECOMMENDED.style,speakerBoost:s.speakerBoost??RECOMMENDED.speakerBoost};
  }else if(status?.engine==='google_batch'){
-  f.engine='google_batch';f.googleModel=s.model||f.googleModel;f.googleVoice=s.voice||f.googleVoice;
+  f.engine='google_batch';f.googleModel=s.model||f.googleModel;f.googleVoice=s.voice||f.googleVoice;f.googleStyle=s.delivery??DEFAULT_STYLE;
  }else if(status?.engine==='offline'&&s.speed)f.offlineSpeed=s.speed;
  return f;
 }
@@ -58,6 +58,45 @@ export const GOOGLE_PRICES_DOUBLE=Date.UTC(2027,0,1),AUDIO_TOKENS_PER_SECOND=25,
 export function googleCostUsd(model:string,chars:number,seconds:number,{batch=true,now=Date.now()}:{batch?:boolean;now?:number}={}):number{
  const p=GOOGLE_PRICES[model]||GOOGLE_PRICES['gemini-3.8-flash-tts'],k=(now>=GOOGLE_PRICES_DOUBLE?2:1)*(batch?.5:1);
  return k*(chars/CHARS_PER_TEXT_TOKEN*p.text+seconds*AUDIO_TOKENS_PER_SECOND*p.audio)/1e6;
+}
+// How a Google voice reads (speech_metadata.style). Google advises describing tone and pace in plain words, and leaving accent to the
+// choice of voice; it does not change how a word is pronounced. The first is the default, the same text as DEFAULT_STYLE in
+// server/google_batch.py; an empty style leaves the delivery to the voice.
+export const GOOGLE_STYLES=[
+ {id:'calm',label:'Calm and clear',text:'Calm and clear, at a steady pace, like an audiobook narrator.'},
+ {id:'warm',label:'Warm storytelling',text:'Warm and engaging, like a storyteller.'},
+ {id:'slow',label:'Slow and clear',text:'Speaking slowly and clearly.'},
+ {id:'brisk',label:'Brisk',text:'Speaking at a brisk, lively pace.'},
+ {id:'none',label:'Leave it to the voice',text:''},
+] as const;
+export const DEFAULT_STYLE:string=GOOGLE_STYLES[0].text;
+export const styleChoice=(text:string):string=>GOOGLE_STYLES.find(s=>s.text===text.trim())?.id??'custom';
+// Google's library voices in words: gender, pitch, and the city in Google's description («… from Isfahan. Speaks Persian.»).
+const CITY_FA:Record<string,string>={Isfahan:'اصفهان',Mashhad:'مشهد',Tehran:'تهران',Shiraz:'شیراز',Tabriz:'تبریز',Kabul:'کابل',Herat:'هرات'};
+export function voiceTraits(v:GoogleVoice,lang:string):string{
+ const fa=lang==='fa',city=/\bfrom ([A-Z][a-z]+)/.exec(v.description)?.[1]||'';
+ const gender=fa?({female:'زن',male:'مرد'} as Record<string,string>)[v.gender]||'':v.gender;
+ const pitch=!v.pitch?'':fa?({low:'صدای بم',medium:'صدای میانه',high:'صدای زیر'} as Record<string,string>)[v.pitch]||'':v.pitch+' pitch';
+ return [gender,pitch,fa?CITY_FA[city]||city:city].filter(Boolean).join(' · ');
+}
+// ---- Pronunciation fixes
+// What is saved and sent with samples: trimmed, complete rows that change something (the server does the same).
+export const fixesToSave=(rows:Fix[]):Fix[]=>rows.map(r=>({word:r.word.trim(),say:r.say.trim()})).filter(r=>r.word&&r.say&&r.word!==r.say);
+// The marks that tell a voice how to read a Persian word: the three short vowels, doubling, no vowel, and the zero-width joiner.
+export const VOWEL_MARKS:readonly(readonly[string,string])[]=[['\u064E','fatha'],['\u0650','kasra'],['\u064F','damma'],['\u0651','shadda'],['\u0652','sukun'],['\u200C','zero-width joiner']];
+// The first sentence of this version that has the word, to hear a fix where it occurs: the overview, then the chapters in reading
+// order. A very long sentence is cut to about max characters around the word.
+export function sentenceWith(doc:PubDoc,language:string,type:string,word:string,max=300):string{
+ const v=doc.versions.find(x=>x.language===language&&x.type===type)||doc.versions.find(x=>x.language===language),w=word.trim();
+ if(!v||!w)return'';
+ const paras=[...(v.overview?.paragraphs||[]),...doc.chapters.flatMap(c=>v.chapters[c.id]?.paragraphs||[])].filter(p=>!p.image&&!p.table);
+ for(const p of paras)for(const raw of plainInline(p.text).match(/[^.!?؟]+[.!?؟]*/g)||[]){
+  const t=raw.replace(/\s+/g,' ').trim(),at=t.indexOf(w);
+  if(at<0)continue;
+  if(t.length<=max)return t;
+  const from=Math.max(0,Math.min(at-Math.floor(max/2),t.length-max));return t.slice(from,from+max).trim();
+ }
+ return'';
 }
 // A voice sample reads this many characters of the book (about 20 seconds of Persian).
 export const GOOGLE_SAMPLE_CHARS=220;

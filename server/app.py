@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse,JSONResponse,Response,StreamingRespon
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel,ConfigDict,Field
-from . import accounts,artwork,companion,marks,audio,drafts,home,images,mailer,mailing,related,reception,reviews,bookinfo,google_batch,google_books,google_identity,library,pdf
+from . import accounts,artwork,companion,marks,audio,drafts,home,images,mailer,mailing,related,reception,reviews,bookinfo,google_batch,google_books,google_identity,library,pdf,pronounce
 MAX_SOURCE=240_000
 MAX_FETCH=6*1024*1024
 GEMINI='https://generativelanguage.googleapis.com/v1beta/models/'
@@ -445,17 +445,19 @@ class AudioRequest(StrictModel):
     engine:Literal['offline','elevenlabs','google']='offline'
     voice:str|None=Field(default=None,pattern=r'^[A-Za-z0-9]{1,64}$')
     settings:library.VoiceSettingsBody|None=None
+    fixes:list[library.Fix]|None=Field(default=None,max_length=pronounce.MAX_ENTRIES)  # pronunciation fixes to hear, saved or not
 @app.post('/api/audio')
 async def narrate(payload:AudioRequest,user:dict=Depends(editor_user)):
     throttle('audio:'+user['id'],40)
+    text=pronounce.apply(payload.text,pronounce.clean([f.model_dump() for f in payload.fixes or []]))
     if payload.engine=='google':
         # A sample of a Google voice, on the editor's own Gemini key, so they can hear it before choosing it.
         creds=accounts.credentials(user['id'])
         if not creds:raise HTTPException(412,'Add your Gemini API key in Account first.')
         if len(payload.text)>600:raise HTTPException(422,'A voice sample is at most 600 characters.')
         chosen=library.clean_settings(payload.settings,'google_batch')
-        make=lambda:google_batch.speak(creds[0],payload.text,chosen['model'],chosen['voice'])
-        try:data=await asyncio.to_thread(library.voice_sample,user['id'],chosen['model'],chosen['voice'],payload.text,make)
+        make=lambda:google_batch.speak(creds[0],text,chosen['model'],chosen['voice'],chosen['delivery'])
+        try:data=await asyncio.to_thread(library.voice_sample,user['id'],chosen['model'],chosen['voice'],text,make,chosen['delivery'])
         except PermissionError as e:raise HTTPException(422,str(e)) from None
         except OverflowError as e:raise HTTPException(429,str(e)) from None
         except (ConnectionError,httpx.HTTPError) as e:raise HTTPException(502,str(e) or 'Google could not be reached.') from None
@@ -465,12 +467,12 @@ async def narrate(payload:AudioRequest,user:dict=Depends(editor_user)):
     if payload.engine=='elevenlabs':
         creds=accounts.service_credentials(user['id'],'elevenlabs')
         if not creds:raise HTTPException(412,'Add your ElevenLabs key in Account, or choose the free offline voice.')
-        try:data=await audio.eleven_mp3(payload.text,payload.language,creds[0],payload.voice or settings.get('voice') or creds[1],settings=settings)
+        try:data=await audio.eleven_mp3(text,payload.language,creds[0],payload.voice or settings.get('voice') or creds[1],settings=settings)
         except PermissionError as e:raise HTTPException(422,str(e)) from None
         except OverflowError as e:raise HTTPException(429,str(e)) from None
         except (ConnectionError,httpx.HTTPError) as e:raise HTTPException(502,str(e) or 'ElevenLabs could not be reached.') from None
     else:
-        try:data=await asyncio.to_thread(audio.piper_mp3,payload.text,payload.language,speed=settings.get('speed',1.0))
+        try:data=await asyncio.to_thread(audio.piper_mp3,text,payload.language,speed=settings.get('speed',1.0))
         except ValueError as e:raise HTTPException(422,str(e)) from None
         except OSError:raise HTTPException(503,'The offline voice could not be loaded. Try again shortly.') from None
     return Response(data,media_type='audio/mpeg')
@@ -533,6 +535,18 @@ async def my_voices(user:dict=Depends(editor_user)):
     # Cloned, generated and professional voices (the owner's own) first, ready-made ones after.
     voices.sort(key=lambda v:(v['category'] not in ('cloned','generated','professional'),v['name'].lower()))
     return {'voices':voices,'hasKey':True,'default':creds[1]}
+# Google's voice library per language, the same for every key: asked at most every six hours.
+_google_voices:dict[str,tuple[float,list[dict]]]={}
+@app.get('/api/me/google-voices')
+async def my_google_voices(language:str=Query(pattern=r'^[a-z]{2}$'),user:dict=Depends(editor_user)):
+    """The voices Google made for this language (fa: two Persian voices), listed with the editor's Gemini key."""
+    known=_google_voices.get(language)
+    if known and time.time()-known[0]<6*3600:return {'voices':known[1]}
+    creds=accounts.credentials(user['id'])
+    if not creds:return {'voices':[]}
+    try:voices=await asyncio.to_thread(google_batch.library_voices,creds[0],language)
+    except (PermissionError,OverflowError,ConnectionError,ValueError,httpx.HTTPError):return {'voices':[],'error':'Google’s voices for this language could not be loaded. The voices below still work.'}
+    _google_voices[language]=(time.time(),voices);return {'voices':voices}
 @app.get('/api/me/voice-models')
 async def my_voice_models(language:str=Query(default='',pattern=r'^[a-z]{0,3}$'),user:dict=Depends(editor_user)):
     """Text-to-speech models that read this language; falls back to the configured default when ElevenLabs cannot be asked."""
@@ -801,6 +815,13 @@ async def library_narration_start(book_id:str,body:NarrationBody,user:dict=Depen
     voice=accounts.service_credentials(user['id'],'elevenlabs') if body.engine=='elevenlabs' else None
     google=(accounts.credentials(user['id']) or (None,None))[0] if body.engine=='google_batch' else None
     library.start_narration(book_id,body.language,body.type,body.engine,voice,body.chapters,library.clean_settings(body.settings,body.engine),(google,user['id']) if google else None);return library.narration_status(book_id,body.language,True)
+class PronunciationBody(StrictModel):entries:list[library.Fix]=Field(max_length=pronounce.MAX_ENTRIES)
+@app.get('/api/library/{book_id}/pronunciation/{language}')
+async def library_pronunciation(book_id:str,language:Lang,user:dict=Depends(editor_user)):
+    own_or_owner(user,book_id);return await asyncio.to_thread(library.pronunciation_report,book_id,language)
+@app.put('/api/library/{book_id}/pronunciation/{language}')
+async def library_pronunciation_save(book_id:str,language:Lang,body:PronunciationBody,user:dict=Depends(editor_user)):
+    own_or_owner(user,book_id);return await asyncio.to_thread(library.save_pronunciations,book_id,language,[e.model_dump() for e in body.entries])
 class EstimateBody(StrictModel):
     language:Lang;type:str|None=Field(default=None,max_length=40);chapters:list[str]|None=Field(default=None,max_length=500)
 @app.post('/api/library/{book_id}/narration/estimate')

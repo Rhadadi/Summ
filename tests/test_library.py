@@ -232,19 +232,19 @@ class NarrationTests(RolesTest):
         with patch('server.audio.piper_mp3',return_value=b'OLD'):
             first=self.make(owner,bid)
         gate=threading.Event();seen=[]
-        def submit(key,tracks,model,voice):
-            seen.append((key,len(tracks),model,voice));gate.wait(3);return 'batches/test-job'
+        def submit(key,tracks,model,voice,style):
+            seen.append((key,len(tracks),model,voice,style));gate.wait(3);return 'batches/test-job'
         with patch('server.google_batch.submit',side_effect=submit),patch('server.google_batch.job',return_value=GOOGLE_DONE),patch('server.google_batch.results',return_value=[b'WAV']*3),patch('server.google_batch.wav_to_mp3',return_value=b'NEW'):
-            started=owner.post('/api/library/'+bid+'/narration',json={'language':'en','engine':'google_batch','settings':{'model':'gemini-3.8-flash-tts','voice':'Charon'}})
+            started=owner.post('/api/library/'+bid+'/narration',json={'language':'en','engine':'google_batch','settings':{'model':'gemini-3.8-flash-tts','voice':'Charon','delivery':'  Speaking slowly   and clearly. '}})
             self.assertEqual(started.status_code,200,started.text)
             self.assertEqual(started.json()['runEngine'],'google_batch')
             self.assertEqual(started.json()['tracks'],first['tracks'])
             self.assertNotIn('AIza-test-google-batch',started.text)
             gate.set();done=self.wait_done(owner,bid)
         self.assertEqual(done['status'],'ready');self.assertEqual(done['engine'],'google_batch')
-        self.assertEqual(seen,[('AIza-test-google-batch',3,'gemini-3.8-flash-tts','Charon')])
+        self.assertEqual(seen,[('AIza-test-google-batch',3,'gemini-3.8-flash-tts','Charon','Speaking slowly and clearly.')])
         self.assertEqual(TestClient(app).get(done['tracks'][0]['url']).content,b'NEW')
-        self.assertEqual(owner.get('/api/library/'+bid+'/narration/en?detail=1').json()['settings'],{'model':'gemini-3.8-flash-tts','voice':'Charon'})
+        self.assertEqual(owner.get('/api/library/'+bid+'/narration/en?detail=1').json()['settings'],{'model':'gemini-3.8-flash-tts','voice':'Charon','delivery':'Speaking slowly and clearly.'})
         self.assertEqual(owner.post('/api/library/'+bid+'/narration',json={'language':'en','engine':'google_batch','settings':{'model':'other'}}).status_code,422)
     def test_narration_is_generated_once_then_served_to_everyone(self):
         owner,_=self.owner();book=owner.post('/api/library',json={'doc':doc()}).json()
@@ -493,13 +493,51 @@ class NarrationTests(RolesTest):
         with patch('server.google_batch.speak',return_value=b'ID3g') as speak:
             first=owner.post('/api/audio',json=body);again=owner.post('/api/audio',json=body)
             other=owner.post('/api/audio',json={**body,'settings':{'model':'gemini-3.8-flash-lite-tts','voice':'Achernar'}})
-        self.assertEqual((first.status_code,first.content,again.content,other.content),(200,b'ID3g',b'ID3g',b'ID3g'))
-        self.assertEqual(speak.call_count,2,'hearing the same sample again must not ask Google again')
-        self.assertEqual(speak.call_args_list[0].args,('AIza-sample-key',body['text'],'gemini-3.8-flash-lite-tts','Sulafat'))
+            persian=owner.post('/api/audio',json={**body,'settings':{'voice':'fa-ir-techagent-1','delivery':'Speaking slowly and clearly.'}})
+            fixed=owner.post('/api/audio',json={**body,'fixes':[{'word':'صداست','say':'صِداست'}]})
+            owner.post('/api/audio',json={**body,'fixes':[{'word':'صداست','say':'صِداست'}]})
+        self.assertEqual((first.status_code,first.content,again.content,other.content,persian.status_code,fixed.status_code),(200,b'ID3g',b'ID3g',b'ID3g',200,200))
+        self.assertEqual(speak.call_count,4,'hearing the same sample again must not ask Google again')
+        self.assertEqual(speak.call_args_list[0].args,('AIza-sample-key',body['text'],'gemini-3.8-flash-lite-tts','Sulafat',library.google_batch.DEFAULT_STYLE))
+        self.assertEqual(speak.call_args_list[2].args[2:],('gemini-3.8-flash-tts','fa-ir-techagent-1','Speaking slowly and clearly.'))
+        self.assertEqual(speak.call_args_list[3].args[1],'سلام، این نمونهٔ صِداست.')  # a fix is heard before it is saved
         self.assertEqual(owner.post('/api/audio',json={**body,'settings':{'voice':'Nobody'}}).status_code,422)
         self.assertEqual(owner.post('/api/audio',json={**body,'text':'x'*601}).status_code,422)
         with patch('server.google_batch.speak',side_effect=PermissionError('Google rejected this API key.')):
             self.assertEqual(owner.post('/api/audio',json={**body,'text':'new text'}).status_code,422)
+    def test_pronunciation_fixes_remake_only_the_chapters_that_have_the_word(self):
+        owner,_=self.owner();bid=owner.post('/api/library',json={'doc':doc()}).json()['id']
+        url='/api/library/'+bid+'/pronunciation/en'
+        self.assertEqual(owner.get(url).json(),{'entries':[]})
+        with patch('server.audio.piper_mp3',side_effect=lambda text,lang,**kw:b'MP3:'+text.encode()):self.make(owner,bid)
+        r=owner.put(url,json={'entries':[{'word':'second','say':'Sekond'},{'word':'Missing','say':'x'},{'word':'Keep','say':'Keep'}]})
+        self.assertEqual(r.status_code,200,r.text)
+        self.assertEqual([(e['word'],e['say'],e['count']) for e in r.json()['entries']],[('second','Sekond',2),('Missing','x',0)])  # the no-op is dropped
+        self.assertEqual(owner.get(url).json(),r.json())
+        status=owner.get('/api/library/'+bid+'/narration/en?detail=1').json();self.assertEqual(status['staleChapters'],['c2'])
+        est=owner.post('/api/library/'+bid+'/narration/estimate',json={'language':'en'}).json()
+        self.assertEqual([i['key'] for i in est['items'] if i['stale']],['c2'])
+        spoken=[]
+        with patch('server.audio.piper_mp3',side_effect=lambda text,lang,**kw:spoken.append(text) or b'MP3:'+text.encode()):self.make(owner,bid,chapters=['c2'])
+        self.assertEqual(spoken,['Sekond.\n\nSekond chapter summary.'])
+        self.assertEqual(owner.get('/api/library/'+bid+'/narration/en?detail=1').json()['staleChapters'],[])
+        self.assertEqual(owner.put(url,json={'entries':[{'word':'w'*61,'say':'x'}]}).status_code,422)
+        self.assertEqual(owner.put(url,json={'entries':[{'word':f'w{i}','say':'x'} for i in range(201)]}).status_code,422)
+        self.assertEqual(self.reader().get(url).status_code,403)
+        self.assertEqual(TestClient(app).get(url).status_code,401)
+    def test_google_voices_for_a_language_are_listed_with_the_key_and_kept(self):
+        from server import app as appmod
+        owner,uid=self.owner();appmod._google_voices.clear()
+        self.assertEqual(owner.get('/api/me/google-voices?language=fa').json(),{'voices':[]})
+        accounts.save_key(uid,'AIza-voices-key','gemini-flash-latest',None,None)
+        persian=[{'id':'fa-ir-techagent-1','name':'Tech Advisor 1','gender':'female','pitch':'medium','description':'Speaks Persian.'}]
+        with patch('server.google_batch.library_voices',return_value=persian) as listed:
+            self.assertEqual(owner.get('/api/me/google-voices?language=fa').json(),{'voices':persian})
+            self.assertEqual(owner.get('/api/me/google-voices?language=fa').json(),{'voices':persian})
+        self.assertEqual(listed.call_count,1);self.assertEqual(listed.call_args.args,('AIza-voices-key','fa'))
+        with patch('server.google_batch.library_voices',side_effect=PermissionError('no')):
+            self.assertEqual(owner.get('/api/me/google-voices?language=en').json()['voices'],[])
+        self.assertEqual(owner.get('/api/me/google-voices?language=farsi').status_code,422)
     def test_the_migration_adds_narration_columns_to_an_old_database(self):
         data=tempfile.mkdtemp();old=sqlite3.connect(Path(data)/'summ.db')
         old.executescript("CREATE TABLE library(id TEXT PRIMARY KEY);CREATE TABLE narration(book_id TEXT NOT NULL,language TEXT NOT NULL,status TEXT NOT NULL,done INTEGER NOT NULL DEFAULT 0,total INTEGER NOT NULL DEFAULT 0,tracks TEXT NOT NULL DEFAULT '[]',error TEXT NOT NULL DEFAULT '',updated REAL NOT NULL,PRIMARY KEY(book_id,language));");old.commit();old.close()

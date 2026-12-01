@@ -35,7 +35,13 @@ export interface Review{verdict:string;audience?:string;aboutAuthor?:string;auth
 export interface LocalReview{review:Review;approved:boolean}
 export interface PubDoc{review?:Review|null;title:Record<string,string>;author:string;originalLanguage:string;chapters:PubChapter[];versions:PubVersion[];info?:Partial<BookInfo>|null;categories?:string[];authorNames?:Record<string,string>}
 export interface PubBook{id:string;slug:string;title:string;titles:Record<string,string>;author:string;visibility:'public'|'unlisted';cover:string|null;updated:number;languages:string[];types:string[];chapters:number;rev?:string;audio?:string[];tags?:string[];categories?:string[];authorNames?:Record<string,string>;blurb?:string;slide?:{mode:'none'|'cover'|'art'|'upload';fit?:'fill'|'whole';caption?:string;captionUrl?:string;art?:string;credit?:{title:string;artist:string;year:string;page:string};frame?:Frame;framePhone?:Frame};rating?:{source:string;rating:number;count:number|null}|null;year?:string;doc?:PubDoc}
-export interface VoiceSettings{voice?:string;model?:string;speed?:number;stability?:number;similarity?:number;style?:number;speakerBoost?:boolean}
+export interface VoiceSettings{voice?:string;model?:string;speed?:number;stability?:number;similarity?:number;style?:number;speakerBoost?:boolean;delivery?:string}
+// A pronunciation fix: the word as the summary writes it, and how to write it so the voice reads it right. The server adds how often
+// the word appears (count) and longer words that start with it (forms), which need fixes of their own.
+export interface Fix{word:string;say:string}
+export interface FixReport extends Fix{count:number;forms:{text:string;count:number}[]}
+// A voice from Google's library for one language (fa-ir-techagent-1), with Google's own description.
+export interface GoogleVoice{id:string;name:string;gender:string;pitch:string;description:string}
 export interface NarrationStatus{status:'none'|'running'|'ready'|'failed';done:number;total:number;error?:string;engine?:'offline'|'elevenlabs'|'google_batch'|'mixed';runEngine?:'offline'|'elevenlabs'|'google_batch';batchState?:'uploading'|'submitted';type?:string;settings?:VoiceSettings;updated?:number;staleChapters?:string[];tracks:{title:string;chapterId:string|null;url:string;seconds?:number|null;engine?:string}[]}
 export interface NarrationItem{key:string;title:string;chars:number;narrated:boolean;stale:boolean}
 export interface NarrationEstimate{chars:number;seconds:number;items:NarrationItem[]}

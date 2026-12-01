@@ -70,3 +70,19 @@
 }
 @media(prefers-reduced-motion:reduce){.au-opt{transition:none}}
 .au-custom .MuiTextField-root{width:100%}
+/* ---- the text to try, and the pronunciation list */
+.au-try{display:flex;flex-direction:column;gap:2px;margin:6px 0 2px}
+.au-link{align-self:flex-start;border:0;background:none;padding:0;color:var(--primary);font-size:13px;font-weight:600;min-height:32px;cursor:pointer}
+.au-fix{display:grid;grid-template-columns:1fr 1fr auto;grid-template-areas:'w s t' 'f f f';gap:6px 8px;align-items:start}
+.au-fix>:nth-child(1){grid-area:w}.au-fix>:nth-child(2){grid-area:s}.au-fix>.au-fix-tools{grid-area:t}.au-fix>.au-fix-found{grid-area:f}
+.au-fix-tools{display:flex;align-items:center;padding-top:2px}
+.au-fix-found{color:var(--muted);font-size:12.5px;line-height:1.9;margin-top:-2px}
+.au-chip{border:1px solid var(--line);background:transparent;border-radius:999px;padding:0 9px;margin-inline-start:5px;font:inherit;color:inherit;cursor:pointer;min-height:26px}
+.au-chip:hover{border-color:var(--primary);color:var(--primary)}
+.au-marks{display:flex;flex-wrap:wrap;gap:6px}
+.au-marks button{min-width:44px;min-height:38px;padding:0 8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);font:22px/1 var(--sans);cursor:pointer}
+.au-marks button:last-child{font-size:13px}
+.au-marks button:hover{border-color:var(--primary)}
+.au-fix-actions{display:flex;align-items:center;gap:8px}.au-fix-actions .grow{flex:1}
+@media(max-width:520px){.au-fix{grid-template-columns:1fr auto;grid-template-areas:'w t' 's t' 'f f'}}
+.au-example{font-size:14px}.au-example bdi{font-weight:600}
