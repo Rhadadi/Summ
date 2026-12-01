@@ -229,6 +229,7 @@ const fa:Record<string,string>={
  'The request could not be sent. Try again in a moment.':'درخواست فرستاده نشد. کمی بعد دوباره امتحان کنید.',
  'Author in Persian':'نام نویسنده به فارسی',
  'Share':'اشتراک‌گذاری',
+ 'Share on Telegram':'اشتراک در تلگرام',
  'Link copied. It shows the cover and summary when shared.':'پیوند کپی شد. هنگام اشتراک، جلد و خلاصهٔ کتاب را نشان می‌دهد.',
  'Account and settings':'حساب و تنظیمات',
  'Welcome':'خوش آمدید',

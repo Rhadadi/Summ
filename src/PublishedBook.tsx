@@ -15,7 +15,8 @@ import BookDetail from'./BookDetail';import ReaderPage from'./ReaderPage';
 import{tr,num}from'./i18n';
 import{audioFor,canListenTo,listeningPlace,seekIn,trackSignature}from'./listening';
 import{chapterHint,editorRoute}from'./view-switch.ts';
-import{DownloadForOfflineRounded,EditOutlined,FileDownloadOutlined,GraphicEqRounded,OfflinePinRounded,VisibilityOutlined,WallpaperRounded}from'@mui/icons-material';
+import{DownloadForOfflineRounded,EditOutlined,FileDownloadOutlined,GraphicEqRounded,OfflinePinRounded,Telegram,VisibilityOutlined,WallpaperRounded}from'@mui/icons-material';
+import{telegramShareLink}from'./telegram';
 import{staleTitles,type AudioEnv}from'./audio-form.ts';
 import type{PlayerApi}from'./Player';
 import{persianReception}from'./persian-reception';
@@ -188,6 +189,7 @@ export default function PublishedBook({listenOnOpen=false,slug,mode,section,sett
  }
  function pdf(){setDlMenu(null);if(!printBook(exportMeta(),exportSections(),'"Vazirmatn Variable","Literata Variable",Georgia,serif'))toast(L('Allow pop-ups to print this book.'));}
  const tools=<>
+  <button className="curated-share" aria-label={L('Share on Telegram')} title={L('Share on Telegram')} onClick={()=>window.open(telegramShareLink(shareUrl,pub.titles[version.language]||pub.title),'_blank','noopener,noreferrer')}><Telegram/></button>
   {offlineSupported()&&<button className={'curated-share'+(saved?' on':'')} aria-pressed={!!saved} aria-label={L(saved?'Saved on this device · remove':'Save for offline')} title={L(saved?'Saved on this device · remove':'Save for offline')} onClick={()=>void keepOffline()}>{keeping!==null?<CircularProgress size={20} variant={keeping?'determinate':'indeterminate'} value={keeping}/>:saved?<OfflinePinRounded/>:<DownloadForOfflineRounded/>}</button>}
   <button className="curated-share" aria-label={L('Download')} title={L('Download')} aria-haspopup="menu" onClick={e=>setDlMenu(e.currentTarget)}><FileDownloadOutlined/></button>
   <Menu anchorEl={dlMenu} open={!!dlMenu} onClose={()=>setDlMenu(null)} slotProps={{paper:{dir:['fa','ar'].includes(version.language)?'rtl':'ltr',className:'dl-menu'}}}>
