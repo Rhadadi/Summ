@@ -505,7 +505,6 @@ body{background:var(--bg);color:var(--ink)}
 .m-art{object-fit:contain!important;transform:none!important;animation:none!important;inset-inline:0}
 .m-slide.on .m-art{animation:none!important}
 .m-art.blur{object-fit:cover!important;filter:blur(34px) saturate(1.15) brightness(.8);transform:scale(1.25)!important}
-.m-shade{background:linear-gradient(90deg,rgba(24,17,9,.82) 0%,rgba(24,17,9,.55) 40%,rgba(24,17,9,.08) 75%),linear-gradient(0deg,rgba(24,17,9,.7),transparent 30%)}
 .m-text h1{font-size:clamp(34px,4.2vw,58px);line-height:1.12;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .m-text h1.long{font-size:clamp(30px,3.4vw,46px)}
 .m-text h1.xl{font-size:clamp(26px,2.8vw,36px)}
@@ -557,17 +556,22 @@ body{background:var(--bg);color:var(--ink)}
 .lightbox-x{position:absolute;top:14px;inset-inline-end:14px;width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;cursor:pointer}
 @keyframes lb-in{from{opacity:0}to{opacity:1}}
 
-/* Text colour follows the picture: a firmer shade where bright and dark mix, dark ink on bright pictures */
-.m-text h1,.m-by,.m-lead,.m-eyebrow{text-shadow:0 1px 14px rgba(0,0,0,.45)}
-.m-slide.tone-mixed .m-shade{background:linear-gradient(90deg,rgba(18,13,7,.9) 0%,rgba(18,13,7,.78) 45%,rgba(18,13,7,.3) 78%),linear-gradient(0deg,rgba(18,13,7,.75),transparent 32%)}
-.shell[dir=rtl] .m-slide.tone-mixed .m-shade{background:linear-gradient(270deg,rgba(18,13,7,.9) 0%,rgba(18,13,7,.78) 45%,rgba(18,13,7,.3) 78%),linear-gradient(0deg,rgba(18,13,7,.75),transparent 32%)}
-.m-slide.tone-bright .m-shade{background:linear-gradient(90deg,rgba(255,250,240,.82) 0%,rgba(255,250,240,.62) 45%,rgba(255,250,240,.1) 78%),linear-gradient(0deg,rgba(255,250,240,.55),transparent 30%)}
-.shell[dir=rtl] .m-slide.tone-bright .m-shade{background:linear-gradient(270deg,rgba(255,250,240,.82) 0%,rgba(255,250,240,.62) 45%,rgba(255,250,240,.1) 78%),linear-gradient(0deg,rgba(255,250,240,.55),transparent 30%)}
-.m-slide.tone-bright .m-text h1,.m-slide.tone-bright .m-lead,.m-slide.tone-bright .m-by,.m-slide.tone-bright .m-score b{color:#21190f;text-shadow:0 1px 12px rgba(255,250,240,.7)}
+/* The shade sits under the text: from the text's side (the right in Persian and Arabic) across the whole text block, wherever
+   the window puts it, then fades over the rest of the picture. Its strength, --shade, is set for each picture by MuseumHero
+   from the colours behind the text (src/shade.ts): firm enough for a 4.5:1 contrast, lighter where the painting is dark.
+   Bright pictures get dark ink on a light veil instead. Phones stack the text at the bottom, so their shade rises from there. */
+.m-slide{--to:90deg;--reach:calc(max(0px,(100% - 1320px)/2) + 760px)}
+.shell[dir=rtl] .m-slide{--to:270deg}
+.m-shade{background:linear-gradient(var(--to),rgb(18 13 7/var(--shade,.78)) 0,rgb(18 13 7/var(--shade,.78)) var(--reach),rgb(18 13 7/calc(var(--shade,.78)*.4)) calc(var(--reach) + 220px),rgb(18 13 7/.06) calc(var(--reach) + 520px)),linear-gradient(0deg,rgb(18 13 7/.7),transparent 30%)}
+.m-text h1,.m-by,.m-lead,.m-eyebrow{text-shadow:0 1px 2px rgb(0 0 0/.45),0 0 22px rgb(0 0 0/.35)}
+.m-slide.tone-bright .m-shade{background:linear-gradient(var(--to),rgb(255 250 240/var(--shade,.8)) 0,rgb(255 250 240/var(--shade,.8)) var(--reach),rgb(255 250 240/calc(var(--shade,.8)*.3)) calc(var(--reach) + 260px),rgb(255 250 240/0) calc(var(--reach) + 520px)),linear-gradient(0deg,rgb(255 250 240/.55),transparent 30%)}
+.m-slide.tone-bright .m-text h1,.m-slide.tone-bright .m-lead,.m-slide.tone-bright .m-by,.m-slide.tone-bright .m-score b{color:#21190f;text-shadow:0 0 12px rgb(255 250 240/.7)}
 .m-slide.tone-bright .m-eyebrow{color:#7a5a1b;text-shadow:none}
 .m-slide.tone-bright .m-stars{color:#a8741a}
 .m-slide.tone-bright .m-btn{color:#21190f;border-color:rgba(33,25,15,.5)}
-@media (max-width:899px){.m-slide.tone-bright .m-shade{background:linear-gradient(0deg,rgba(255,250,240,.9) 0%,rgba(255,250,240,.7) 55%,rgba(255,250,240,.2))}.m-slide.tone-mixed .m-shade,.shell[dir=rtl] .m-slide.tone-mixed .m-shade{background:linear-gradient(0deg,rgba(18,13,7,.92) 0%,rgba(18,13,7,.75) 55%,rgba(18,13,7,.3))}}
+@media (max-width:899px){
+ .m-shade{background:linear-gradient(0deg,rgb(18 13 7/min(.94,calc(var(--shade,.78) + .1))) 0%,rgb(18 13 7/var(--shade,.78)) 62%,rgb(18 13 7/calc(var(--shade,.78)*.4)))}
+ .m-slide.tone-bright .m-shade{background:linear-gradient(0deg,rgb(255 250 240/min(.94,calc(var(--shade,.8) + .1))) 0%,rgb(255 250 240/var(--shade,.8)) 62%,rgb(255 250 240/.2))}}
 
 .museum.on-bright .m-credit{color:#3b2f1d;opacity:.75}
 .museum.on-bright .m-dot span{background:rgba(33,25,15,.35)!important}.museum.on-bright .m-dot.on span{background:#21190f!important}

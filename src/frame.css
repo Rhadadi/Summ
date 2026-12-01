@@ -20,8 +20,10 @@
 /* The text side: the pages shade the start side, so a right-to-left book darkens the right. */
 .fd-shade{position:absolute;inset:0;background:linear-gradient(to right,rgba(18,28,30,.92),rgba(18,28,30,.7) 40%,rgba(18,28,30,.1) 85%)}
 .fd-prev.rtl .fd-shade{background:linear-gradient(to left,rgba(18,28,30,.92),rgba(18,28,30,.7) 40%,rgba(18,28,30,.1) 85%)}
-.fd-prev.slider .fd-shade{background-image:linear-gradient(to right,rgba(24,17,9,.86),rgba(24,17,9,.55) 40%,rgba(24,17,9,.08) 75%),linear-gradient(to top,rgba(24,17,9,.7),transparent 30%)}
-.fd-prev.slider.rtl .fd-shade{background-image:linear-gradient(to left,rgba(24,17,9,.86),rgba(24,17,9,.55) 40%,rgba(24,17,9,.08) 75%),linear-gradient(to top,rgba(24,17,9,.7),transparent 30%)}
+/* The home slider's shade as a typical wide screen draws it (styles.css): full over the text, then fading; the page sets its strength per picture. */
+.fd-prev.slider .fd-shade{background-image:linear-gradient(to right,rgba(18,13,7,.75),rgba(18,13,7,.75) 53%,rgba(18,13,7,.3) 68%,rgba(18,13,7,.06) 89%),linear-gradient(to top,rgba(18,13,7,.7),transparent 30%)}
+.fd-prev.slider.rtl .fd-shade{background-image:linear-gradient(to left,rgba(18,13,7,.75),rgba(18,13,7,.75) 53%,rgba(18,13,7,.3) 68%,rgba(18,13,7,.06) 89%),linear-gradient(to top,rgba(18,13,7,.7),transparent 30%)}
+.fd-prev.slider.phone .fd-shade,.fd-prev.slider.phone.rtl .fd-shade{background-image:linear-gradient(to top,rgba(18,13,7,.85),rgba(18,13,7,.75) 62%,rgba(18,13,7,.3))}
 .fd-mock{position:absolute;inset-block:0;inset-inline-start:0;width:46%;padding:8% 6%;display:flex;flex-direction:column;justify-content:center;gap:6px;color:#fff8ec;overflow:hidden}
 .fd-mock b{font:700 13px/1.25 var(--serif);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .fd-mock i{display:block;height:4px;width:78%;border-radius:3px;background:rgba(255,248,236,.55)}.fd-mock i.gold{width:24%;background:#d4a94e;height:3px}.fd-mock i.short{width:52%}
