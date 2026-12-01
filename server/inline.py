@@ -1,11 +1,13 @@
-"""Plain text from a paragraph that may carry **bold** and *italic* markers (narration, blurbs and emails read it).
-The twin of parseInline in src/inline.ts; tests/fixtures/inline.json is run against both."""
-import re
+"""Plain text from a paragraph that may carry **bold** and *italic* markers (narration, blurbs and emails read it), or the
+same paragraph as HTML (book pages for readers that do not run the app). The twin of parseInline in src/inline.ts;
+tests/fixtures/inline.json is run against both."""
+import html,re
 _OPENERS=re.compile(r'[\s(\[«"“„\'‘]')
 _SPACE=re.compile(r'\s')
 _WORD=re.compile(r'[^\W_]',re.UNICODE)  # a letter or a digit
-def strip_inline(s:str)->str:
-    if '*' not in s and '\\' not in s:return s
+def _tokens(s:str)->list[dict]:
+    """Characters ({'ch'}) and markers ({'k': 'b' or 'i', 'open', 'hit'}). A marker without 'hit' found no partner and is
+    shown as typed. Closing a marker drops every marker opened after it, so matched pairs always nest."""
     toks:list[dict]=[];stack:list[int]=[];prev='';i=0;n_all=len(s)
     while i<n_all:
         c=s[i]
@@ -31,4 +33,12 @@ def strip_inline(s:str)->str:
             for k in kinds:stack.append(len(toks));toks.append({'k':k,'open':True})
         else:toks.append({'ch':run})
         prev='*';i+=n
-    return ''.join(t['ch'] if 'ch' in t else ('' if t.get('hit') else ('**' if t['k']=='b' else '*')) for t in toks)
+    return toks
+def strip_inline(s:str)->str:
+    if '*' not in s and '\\' not in s:return s
+    return ''.join(t['ch'] if 'ch' in t else ('' if t.get('hit') else ('**' if t['k']=='b' else '*')) for t in _tokens(s))
+def inline_html(s:str)->str:
+    """The paragraph as HTML: matched markers become <b> and <i>, everything else is escaped text."""
+    if '*' not in s and '\\' not in s:return html.escape(s,quote=False)
+    return ''.join(html.escape(t['ch'],quote=False) if 'ch' in t else (('<' if t['open'] else '</')+t['k']+'>') if t.get('hit')
+                   else ('**' if t['k']=='b' else '*') for t in _tokens(s))

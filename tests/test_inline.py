@@ -6,6 +6,26 @@ class InlineTests(unittest.TestCase):
         cases=json.loads((Path(__file__).parent/'fixtures'/'inline.json').read_text(encoding='utf-8'))['cases']
         self.assertGreater(len(cases),10)
         for c in cases:self.assertEqual(strip_inline(c['in']),c['plain'],c['in'])
+    def test_html_draws_the_same_spans_as_the_page(self):
+        from html.parser import HTMLParser
+        from server.inline import inline_html
+        def merged(spans):
+            out=[]
+            for s in spans:
+                s={k:v for k,v in s.items() if v}
+                if out and {k for k in out[-1] if k!='text'}=={k for k in s if k!='text'}:out[-1]['text']+=s['text']
+                else:out.append(s)
+            return out
+        class Spans(HTMLParser):
+            def __init__(self):super().__init__(convert_charrefs=True);self.on={'b':0,'i':0};self.spans=[]
+            def handle_starttag(self,tag,attrs):self.on[tag]+=1
+            def handle_endtag(self,tag):self.on[tag]-=1
+            def handle_data(self,data):self.spans.append({'text':data,**{k:True for k,n in self.on.items() if n}})
+        for c in json.loads((Path(__file__).parent/'fixtures'/'inline.json').read_text(encoding='utf-8'))['cases']:
+            page=Spans();page.feed(inline_html(c['in']));page.close()
+            self.assertEqual(merged(page.spans),merged(c['spans']),c['in'])
+        self.assertEqual(inline_html('a <b> & "q" **c**'),'a &lt;b&gt; &amp; "q" <b>c</b>')
+        self.assertEqual(inline_html('نوشتهٔ ساده'),'نوشتهٔ ساده')
     def test_text_without_markers_is_untouched(self):
         for s in ('Plain, with (parens) and a - dash.','نوشتهٔ ساده و بدون نشانه','C:\\temp'):self.assertEqual(strip_inline(s),s)
     def test_narration_text_never_contains_a_marker(self):

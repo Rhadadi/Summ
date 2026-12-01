@@ -989,16 +989,18 @@ def _index()->str:
     return (dist/'index.html').read_text() if (dist/'index.html').is_file() else '<!doctype html><html lang="en"><head><title>Osareh</title></head><body></body></html>'
 @app.get('/b/{slug}')
 @app.get('/b/{slug}/{rest:path}')
-async def share_page(slug:str,rest:str=''):
+async def share_page(slug:str,request:Request,rest:str=''):
     """A book's addresses (/b/<slug>, /b/<slug>/read/c:<chapter> …). Previews need the book in the HTML; the app then
-    opens the same page."""
+    opens the same page. A browser says it is opening a page (Sec-Fetch-Dest: document) and gets the app alone; anything
+    else (Telegram's Instant View, search engines) also gets the summary as plain HTML, about 50 KB a book."""
     from . import share
     index=_index()
     try:book=library.get(slug)
     except accounts.AccountError:return Response(share.page(index,None,mailer.public_url()),status_code=404,media_type='text/html')
     if book['slug']!=slug:  # an old link (book-dab5e9): send it to the readable one
         return Response(status_code=301,headers={'Location':'/b/'+quote(book['slug'])+('/'+quote(rest,safe='/:') if rest else '')})
-    return Response(share.page(index,book,mailer.public_url()),media_type='text/html',headers={'Cache-Control':'public, max-age=300'})
+    full=request.headers.get('sec-fetch-dest')!='document'
+    return Response(share.page(index,book,mailer.public_url(),full=full),media_type='text/html',headers={'Cache-Control':'public, max-age=300','Vary':'Sec-Fetch-Dest'})
 def _site_state()->tuple[int,int]:
     n,latest=library.q("SELECT COUNT(*),COALESCE(MAX(updated),0) FROM library WHERE visibility='public'")[0];return int(n),int(latest)
 FONT_FILE=re.compile(r'^[a-z0-9-]+\.woff2$')
@@ -1032,5 +1034,5 @@ class ReaderFiles(StaticFiles):
         except StarletteHTTPException as e:
             if e.status_code!=404 or path.startswith('api/') or path=='api' or FILE_PATH.search(path):raise
             return site_page()
-mimetypes.add_type('application/manifest+json','.webmanifest')
+mimetypes.add_type('application/manifest+json','.webmanifest');mimetypes.add_type('image/webp','.webp');mimetypes.add_type('font/woff2','.woff2')  # the server's Python knows neither
 if dist.is_dir():app.mount('/',ReaderFiles(directory=dist,html=True),name='reader')

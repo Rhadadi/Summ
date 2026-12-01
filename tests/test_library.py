@@ -581,6 +581,37 @@ class SharePageTests(RolesTest):
         r=c.get('/b/'+book['id'],follow_redirects=False);self.assertEqual((r.status_code,r.headers['location']),(301,'/b/'+book['slug']))
         self.assertEqual(c.get('/b/no-such-book').status_code,404)
         r=c.get('/b/'+book['slug']);self.assertEqual(r.status_code,200);self.assertIn('og:title',r.text)
+    def test_a_book_page_holds_the_summary_for_readers_that_do_not_run_the_app(self):
+        from server import share
+        index='<!doctype html><html lang="en"><head><title>Osareh</title></head><body><div id="root"></div></body></html>'
+        fa={'language':'fa','type':'detailed','label':'کامل','overview':{'paragraphs':[{'text':'مرور **مهم** <script>'}],'takeaways':[{'text':'نکتهٔ *یک*'}]},
+            'chapters':{'c1':{'paragraphs':[{'heading':'سرتیتر','text':'بند اول.'},{'text':'نقل','quote':True},{'text':'جدول','table':[['الف','ب'],['۱','۲']]},
+                                            {'heading':'نه','text':'زیرنویس','image':{'name':'f1.png','alt':'شکل'}}]},'c2':{'paragraphs':[]}}}
+        book={'id':'b1','slug':'midlife','title':'Midlife','titles':{'fa':'میانسالی','en':'Midlife'},'author':'An Author','authorNames':{'fa':'یک نویسنده'},
+              'cover':'/api/library/b1/cover?v=5','updated':5,'doc':{'title':{'fa':'میانسالی'},'originalLanguage':'fa','versions':[fa],
+              'chapters':[{'id':'c1','title':{'fa':'فصل یک','en':'One'}},{'id':'c2','title':{'fa':'فصل دو'}}]}}
+        html=share.page(index,book,'https://x.test',full=True)
+        self.assertIn('<div id="root"><article id="osareh-book" lang="fa" dir="rtl" style="display:none"><header><h1>میانسالی</h1><p class="osareh-author">یک نویسنده</p>'
+                      '<figure class="osareh-cover"><img src="https://x.test/api/library/b1/cover?v=5" alt="میانسالی"/></figure></header><div class="osareh-text" dir="rtl">',html)
+        self.assertIn('<h2>مرور کلی</h2><p>مرور <b>مهم</b> &lt;script&gt;</p><h3>نکته\u200cهای کلیدی</h3><ul><li>نکتهٔ <i>یک</i></li></ul>',html)
+        self.assertIn('<h2>فصل یک</h2><h3>سرتیتر</h3><p>بند اول.</p><blockquote>نقل</blockquote><table><tr><th>الف</th><th>ب</th></tr><tr><td>۱</td><td>۲</td></tr></table>'
+                      '<figure><img src="https://x.test/api/library/b1/figure/f1.png" alt="شکل"/><figcaption>زیرنویس</figcaption></figure></div></article></div>',html)
+        self.assertNotIn('<h3>نه</h3>',html)  # a figure shows its caption, not a heading, as in the reader
+        self.assertNotIn('فصل دو',html)  # a chapter without text is left out, as in the reader
+        self.assertNotIn('osareh-book',share.page(index,book,'https://x.test'))
+        english=share.article({**book,'titles':{'en':'Midlife'},'doc':{**book['doc'],'versions':[{**fa,'language':'en'}]}},'https://x.test','en')
+        self.assertTrue(english.startswith('<article id="osareh-book" lang="en" style="display:none">'));self.assertIn('<h2>Overview</h2>',english)
+    def test_browsers_get_the_app_alone_and_crawlers_the_summary_too(self):
+        from unittest import mock
+        from server import app as appmod
+        c,_=self.owner()
+        book=c.post('/api/library',json={'doc':doc(),'visibility':'public'}).json()
+        index='<!doctype html><html lang="en"><head><title>Osareh</title></head><body><div id="root"></div></body></html>'
+        with mock.patch.object(appmod,'_index',return_value=index):
+            bot=c.get('/b/'+book['slug']);browser=c.get('/b/'+book['slug'],headers={'Sec-Fetch-Dest':'document'})
+        self.assertIn('<article id="osareh-book"',bot.text);self.assertIn('<p>First chapter summary.</p>',bot.text)
+        self.assertNotIn('osareh-book',browser.text);self.assertIn('og:title',browser.text)
+        self.assertIn('Sec-Fetch-Dest',bot.headers['vary'])
 class SitePageTests(RolesTest):
     def test_every_app_address_is_a_real_page_with_a_preview(self):
         import io

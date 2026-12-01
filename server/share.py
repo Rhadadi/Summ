@@ -4,6 +4,7 @@ from __future__ import annotations
 import html,re
 from urllib.parse import quote
 from .library import strip_inline,_blurb
+from .inline import inline_html
 
 def _excerpt(doc:dict,lang:str)->str:
     """The opening of the overview in the language the title is shown in, about two sentences."""
@@ -36,16 +37,59 @@ def meta(book:dict,site:str)->tuple[str,str]:
     else:tags.append('<meta name="twitter:card" content="summary"/>')
     return '\n'.join(tags),lang
 
-def page(index:str,book:dict|None,site:str)->str:
+def page(index:str,book:dict|None,site:str,full:bool=False)->str:
     """The app's index.html for a /b/ path: asset links made absolute (the page is one level down), and the book's tags
-    in place of the site's generic title and description."""
+    in place of the site's generic title and description. With full, the summary itself waits in the app's root (article)."""
     out=re.sub(r'(src|href)="\./',r'\1="/',index)
     if not book:return out
     tags,lang=meta(book,site)
     out=re.sub(r'<title>.*?</title>','',out,count=1,flags=re.S)
     out=re.sub(r'<meta name="description"[^>]*>','',out,count=1)
     out=out.replace('<html lang="en"',f'<html lang="{lang}"',1)
-    return out.replace('</head>',tags+'</head>',1)
+    out=out.replace('</head>',tags+'</head>',1)
+    if full:out=re.sub(r'<div id="root">\s*</div>',lambda _:'<div id="root">'+article(book,site,lang)+'</div>',out,count=1)
+    return out
+
+RTL=('fa','ar')
+LABELS={'fa':('مرور کلی','نکته\u200cهای کلیدی')}  # the reader's «Overview» and «Key takeaways»
+
+def article(book:dict,site:str,lang:str)->str:
+    """The summary as plain HTML, for readers that do not run the app: Telegram's Instant View (its template,
+    deploy/telegram-instant-view.txt, reads this article), search engines. The overview and its key takeaways, then each
+    chapter, drawn as the reader draws them. It sits hidden in the app's root, and the app replaces it when it starts."""
+    doc=book.get('doc') or {};versions=doc.get('versions') or []
+    v=next((x for x in versions if x.get('language')==lang),None) or (versions[0] if versions else None)
+    if not v:return ''
+    vl=v['language'];e=lambda s:html.escape(s,quote=True);files=f"{site}/api/library/{quote(book['id'])}"
+    title=(book.get('titles') or {}).get(vl) or book['title']
+    author=((book.get('authorNames') or {}).get(vl) or book.get('author') or '').strip()
+    if author=='Author not supplied':author=''
+    overview,takeaways=LABELS.get(vl,('Overview','Key takeaways'))
+    d=' dir="rtl"' if vl in RTL else ''
+    out=[f'<article id="osareh-book" lang="{e(vl)}"{d} style="display:none"><header><h1>{e(title)}</h1>']
+    if author:out.append(f'<p class="osareh-author">{e(author)}</p>')
+    if book.get('cover'):out.append(f'<figure class="osareh-cover"><img src="{files}/cover?v={int(book.get("updated") or 0)}" alt="{e(title)}"/></figure>')
+    out.append(f'</header><div class="osareh-text"{d}>')
+    ov=v.get('overview') or {}
+    if ov.get('paragraphs'):
+        out.append(f'<h2>{e(overview)}</h2>');out+=[_block(p,files) for p in ov['paragraphs']]
+        if ov.get('takeaways'):out.append(f'<h3>{e(takeaways)}</h3><ul>'+''.join(f'<li>{inline_html(t["text"])}</li>' for t in ov['takeaways'])+'</ul>')
+    for c in doc.get('chapters') or []:
+        body=(v.get('chapters') or {}).get(c['id']) or {}
+        if not body.get('paragraphs'):continue
+        out.append(f'<h2>{e(c["title"].get(vl) or next(iter(c["title"].values())))}</h2>');out+=[_block(p,files) for p in body['paragraphs']]
+    return ''.join(out)+'</div></article>'
+
+def _block(p:dict,files:str)->str:
+    """One paragraph: a figure with its caption, a table, a quote or plain text, with its heading above (figures have none)."""
+    e=lambda s:html.escape(s,quote=True)
+    if p.get('image'):
+        return f'<figure><img src="{files}/figure/{quote(p["image"]["name"])}" alt="{e(p["image"].get("alt") or "")}"/><figcaption>{inline_html(p["text"])}</figcaption></figure>'
+    head=f'<h3>{e(p["heading"])}</h3>' if p.get('heading') else ''
+    if p.get('table'):
+        cells=lambda row,tag:''.join(f'<{tag}>{e(x)}</{tag}>' for x in row)  # the first row is the header, as in the reader
+        return head+'<table>'+''.join(f'<tr>{cells(row,"th" if i==0 else "td")}</tr>' for i,row in enumerate(p['table']))+'</table>'
+    return head+(f'<blockquote>{inline_html(p["text"])}</blockquote>' if p.get('quote') else f'<p>{inline_html(p["text"])}</p>')
 
 def card_image(cover:bytes,cache_dir,key:str)->bytes:
     """A 1200x630 preview picture (the size Telegram, WhatsApp and X show wide): the whole cover, centred, on a blurred

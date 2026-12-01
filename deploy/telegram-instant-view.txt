@@ -1,0 +1,28 @@
+# Telegram Instant View template for Osareh's book pages (/b/<slug>).
+#
+# Telegram shows the "Instant View" button under a link only for sites it has a template for, and for everyone only once
+# its team approves the template. To set it up: log in at https://instantview.telegram.org with your Telegram number,
+# open My Templates, add the site osareh.duckdns.org, paste this whole file into the editor, check a few book links
+# (the preview appears on the right), then press "Submit Template". Until it is approved, a link of the form
+# https://t.me/iv?url=<book link>&rhash=<the template's rhash> shows the button to anyone it is sent to; the editor
+# shows that link.
+#
+# The template reads the summary that the server puts in each book page as plain HTML for readers that do not run the
+# app: <article id="osareh-book"> (server/share.py, article()). A right-to-left summary carries dir="rtl" on its text,
+# which Instant View follows.
+
+~version: "2.1"
+
+# Only book pages have an article.
+?path: /b/.+
+
+site_name:   //meta[@property="og:site_name"]/@content
+title:       //article[@id="osareh-book"]/header/h1
+author:      //article[@id="osareh-book"]/header/p[@class="osareh-author"]
+cover:       //article[@id="osareh-book"]/header/figure
+image_url:   //meta[@property="og:image"]/@content
+description: //meta[@property="og:description"]/@content
+body:        //article[@id="osareh-book"]/div[@class="osareh-text"]
+
+# With a Telegram channel for the site, uncomment and name it; Instant View pages then offer to join it.
+# channel: "@your_channel"
