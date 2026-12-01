@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse,JSONResponse,Response,StreamingRespon
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel,ConfigDict,Field
-from . import accounts,artwork,companion,marks,audio,drafts,home,images,mailer,mailing,related,reception,reviews,bookinfo,google_books,google_identity,library,pdf
+from . import accounts,artwork,companion,marks,audio,drafts,home,images,mailer,mailing,related,reception,reviews,bookinfo,google_batch,google_books,google_identity,library,pdf
 MAX_SOURCE=240_000
 MAX_FETCH=6*1024*1024
 GEMINI='https://generativelanguage.googleapis.com/v1beta/models/'
@@ -442,12 +442,25 @@ pdf_lock=asyncio.Semaphore(1)
 class AudioRequest(StrictModel):
     text:str=Field(min_length=1,max_length=4500)
     language:Literal['en','fa','de','ar','es','fr','tr','zh']
-    engine:Literal['offline','elevenlabs']='offline'
+    engine:Literal['offline','elevenlabs','google']='offline'
     voice:str|None=Field(default=None,pattern=r'^[A-Za-z0-9]{1,64}$')
     settings:library.VoiceSettingsBody|None=None
 @app.post('/api/audio')
 async def narrate(payload:AudioRequest,user:dict=Depends(editor_user)):
     throttle('audio:'+user['id'],40)
+    if payload.engine=='google':
+        # A sample of a Google voice, on the editor's own Gemini key, so they can hear it before choosing it.
+        creds=accounts.credentials(user['id'])
+        if not creds:raise HTTPException(412,'Add your Gemini API key in Account first.')
+        if len(payload.text)>600:raise HTTPException(422,'A voice sample is at most 600 characters.')
+        chosen=library.clean_settings(payload.settings,'google_batch')
+        make=lambda:google_batch.speak(creds[0],payload.text,chosen['model'],chosen['voice'])
+        try:data=await asyncio.to_thread(library.voice_sample,user['id'],chosen['model'],chosen['voice'],payload.text,make)
+        except PermissionError as e:raise HTTPException(422,str(e)) from None
+        except OverflowError as e:raise HTTPException(429,str(e)) from None
+        except (ConnectionError,httpx.HTTPError) as e:raise HTTPException(502,str(e) or 'Google could not be reached.') from None
+        except ValueError as e:raise HTTPException(422,str(e)) from None
+        return Response(data,media_type='audio/mpeg')
     settings=library.clean_settings(payload.settings,payload.engine)
     if payload.engine=='elevenlabs':
         creds=accounts.service_credentials(user['id'],'elevenlabs')

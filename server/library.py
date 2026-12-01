@@ -241,6 +241,13 @@ def clean_settings(body:VoiceSettingsBody|None,engine:str)->dict:
     if got.get('speed',1)>1.2:raise accounts.AccountError(422,'ElevenLabs reads at most 1.2 times faster. Pick a speed between 0.7 and 1.2.')
     return got
 def _hash(text:str)->str:return hashlib.sha256(text.encode()).hexdigest()[:16]
+def voice_sample(user_id:str,model:str,voice:str,text:str,make)->bytes:
+    """A Google voice sample, made once per person, model, voice and text, then kept (the newest 300), so hearing it again costs nothing."""
+    folder=_dir('voice-samples');path=folder/(hashlib.sha256('\n'.join((user_id,model,voice,text)).encode()).hexdigest()[:32]+'.mp3')
+    if path.is_file():return path.read_bytes()
+    data=make();part=path.with_suffix('.part');part.write_bytes(data);part.replace(path)
+    for old in sorted(folder.glob('*.mp3'),key=lambda f:f.stat().st_mtime)[:-300]:old.unlink(missing_ok=True)
+    return data
 def narration_items(doc:dict,language:str,kind:str|None)->list[dict]:
     """What can be narrated: the overview, then each chapter. hash is of the spoken (marker-free) text, so a bold-only edit leaves the audio up to date."""
     version=_version(doc,language,kind)
@@ -274,13 +281,16 @@ def _stale(doc:dict,language:str,vtype:str,manifest:list[dict])->tuple[list[dict
     stale=[i['key'] for i in items if i['key'] in made and made[i['key']] and made[i['key']]!=i['hash']]
     for i in items:i['narrated']=i['key'] in made;i['stale']=i['key'] in stale
     return items,stale
+# Characters read per second of audio. Persian was measured on this library's audio (2026-11-30): ElevenLabs and Google read
+# 10.6 to 10.9 a second (Persian script leaves out short vowels); the offline voice reads 14.6. Other languages use about 14.
+SPEECH_RATE={'fa':10.8}
 def estimate(book_id:str,language:str,kind:str|None,chapters:list[str]|None)->dict:
     doc=get(book_id)['doc'];row=_row(book_id,language)
     items,_=_stale(doc,language,(row[6] if row else '') if kind is None else _version(doc,language,kind)['type'],json.loads(row[3]) if row else [])
     if not items:_version(doc,language,kind)  # raises 404 when there is no such version
     if chapters is not None and {c for c in chapters}-{i['key'] for i in items}:raise accounts.AccountError(422,'One of the chosen chapters is not in this summary.')
     chosen=[i for i in items if chapters is None or i['key'] in chapters]
-    return {'chars':sum(i['chars'] for i in chosen),'seconds':round(sum(i['chars'] for i in chosen)/14),'items':[{'key':i['key'],'title':i['title'],'chars':i['chars'],'narrated':i['narrated'],'stale':i['stale']} for i in items]}
+    return {'chars':sum(i['chars'] for i in chosen),'seconds':round(sum(i['chars'] for i in chosen)/SPEECH_RATE.get(language,14)),'items':[{'key':i['key'],'title':i['title'],'chars':i['chars'],'narrated':i['narrated'],'stale':i['stale']} for i in items]}
 _running:set[tuple[str,str]]=set()
 _cancel:set[tuple[str,str]]=set()
 _active:dict[tuple[str,str],dict]={}

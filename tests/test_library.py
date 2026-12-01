@@ -485,6 +485,21 @@ class NarrationTests(RolesTest):
         self.assertEqual(owner.post('/api/audio',json={'text':'Hi','language':'en','engine':'elevenlabs','settings':{'speed':1.4}}).status_code,422)
         with patch('server.audio.piper_mp3',return_value=b'ID3q') as piper:owner.post('/api/audio',json={'text':'Hi','language':'en','settings':{'speed':1.3}})
         self.assertEqual(piper.call_args.kwargs['speed'],1.3)
+    def test_google_sample_uses_own_key_any_voice_and_is_made_once(self):
+        owner,uid=self.owner()
+        body={'text':'سلام، این نمونهٔ صداست.','language':'fa','engine':'google','settings':{'model':'gemini-3.8-flash-lite-tts','voice':'Sulafat'}}
+        self.assertEqual(owner.post('/api/audio',json=body).status_code,412)
+        accounts.save_key(uid,'AIza-sample-key','gemini-flash-latest',None,None)
+        with patch('server.google_batch.speak',return_value=b'ID3g') as speak:
+            first=owner.post('/api/audio',json=body);again=owner.post('/api/audio',json=body)
+            other=owner.post('/api/audio',json={**body,'settings':{'model':'gemini-3.8-flash-lite-tts','voice':'Achernar'}})
+        self.assertEqual((first.status_code,first.content,again.content,other.content),(200,b'ID3g',b'ID3g',b'ID3g'))
+        self.assertEqual(speak.call_count,2,'hearing the same sample again must not ask Google again')
+        self.assertEqual(speak.call_args_list[0].args,('AIza-sample-key',body['text'],'gemini-3.8-flash-lite-tts','Sulafat'))
+        self.assertEqual(owner.post('/api/audio',json={**body,'settings':{'voice':'Nobody'}}).status_code,422)
+        self.assertEqual(owner.post('/api/audio',json={**body,'text':'x'*601}).status_code,422)
+        with patch('server.google_batch.speak',side_effect=PermissionError('Google rejected this API key.')):
+            self.assertEqual(owner.post('/api/audio',json={**body,'text':'new text'}).status_code,422)
     def test_the_migration_adds_narration_columns_to_an_old_database(self):
         data=tempfile.mkdtemp();old=sqlite3.connect(Path(data)/'summ.db')
         old.executescript("CREATE TABLE library(id TEXT PRIMARY KEY);CREATE TABLE narration(book_id TEXT NOT NULL,language TEXT NOT NULL,status TEXT NOT NULL,done INTEGER NOT NULL DEFAULT 0,total INTEGER NOT NULL DEFAULT 0,tracks TEXT NOT NULL DEFAULT '[]',error TEXT NOT NULL DEFAULT '',updated REAL NOT NULL,PRIMARY KEY(book_id,language));");old.commit();old.close()

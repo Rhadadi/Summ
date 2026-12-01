@@ -10,7 +10,7 @@ import{store}from'./storage';
 import{availableVersions,buildDoc,collectFigures,coverBlob,figureBlob,versionData,type Entry}from'./publish';
 import{publishProblems}from'./replace-import';
 import{depthLabels,displayName,languages,sectionKind}from'./core';
-import{pollMs,runPhase}from'./audio-form.ts';
+import{googleCostUsd,pollMs,runPhase,speechSeconds}from'./audio-form.ts';
 import{chapterTitle}from'./bookData';
 
 const VOICES=['en','fa','de','es','fr','tr','zh','ar'];
@@ -118,8 +118,8 @@ export default function PublishDialog({hasVoiceKey=false,hasGoogleKey=false,onAc
      <TextField select size="small" value={voiceFor(l)} onChange={ev=>setVoices(v=>({...v,[l]:ev.target.value as Voice}))}>
       <MenuItem value="none">No audio</MenuItem><MenuItem value="offline">Free offline voice</MenuItem>
       <MenuItem value="elevenlabs" disabled={!hasVoiceKey}>{hasVoiceKey?'ElevenLabs · about '+k+'k characters':'ElevenLabs · add your key in Account'}</MenuItem>
-      <MenuItem value="google_batch" disabled={!hasGoogleKey}>{hasGoogleKey?'Google Batch · Flash TTS · Charon':'Google Batch · add your Gemini key in Account'}</MenuItem></TextField></label>;})}</div>
-    <p className="settings-help">Google Batch uses your paid Gemini project and can take up to 24 hours. To choose Flash-Lite or another voice before billing, publish without audio, then use the book’s Audio tab.</p>
+      <MenuItem value="google_batch" disabled={!hasGoogleKey}>{hasGoogleKey?'Google Batch · Flash TTS · Charon · about $'+Math.max(.01,googleCostUsd('gemini-3.8-flash-tts',charsOf(e),speechSeconds(charsOf(e),l))).toFixed(2):'Google Batch · add your Gemini key in Account'}</MenuItem></TextField></label>;})}</div>
+    <p className="settings-help">Google Batch uses your paid Gemini project and can take up to 24 hours. To hear Google’s 30 voices before choosing one, or to use the cheaper Flash-Lite, publish without audio, then use the book’s Audio tab.</p>
    </>}
    {status&&status.status!=='none'&&<div className="pub-status">{phase==='sent'&&<Alert severity="success">Sent to Google: it accepted the narration request. You can close this window; the server collects the audio when Google finishes, within 24 hours and often sooner.</Alert>}
     {status.status==='running'&&phase!=='sent'&&<><LinearProgress variant={phase==='sending'||!status.done?'indeterminate':'determinate'} value={status.total?status.done/status.total*100:0}/><span>{phase==='sending'?'Sending the text to Google… This takes a few seconds.':(phase==='saving'?'Saving the audio from Google: ':'Preparing narration ')+status.done+' of '+status.total+'… It continues on the server if you close this window.'}</span></>}{status.status==='ready'&&<Alert severity="success">Narration is ready: {status.total} parts.</Alert>}{status.status==='failed'&&<Alert severity="error">Narration failed: {status.error}</Alert>}</div>}

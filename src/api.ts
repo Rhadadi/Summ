@@ -38,7 +38,7 @@ async function binary(path:string,init:RequestInit):Promise<Blob>{
 const post=(body:unknown,signal?:AbortSignal):RequestInit=>({method:'POST',headers:{'Content-Type':'application/json','X-Summ-Request':'1'},body:JSON.stringify(body),signal:signal||AbortSignal.timeout(300000)});
 export const coverImage=(src:string)=>binary('cover?'+new URLSearchParams({src}),{signal:AbortSignal.timeout(30000)});
 export const pdfReport=(doc:unknown)=>binary('pdf',post(doc));
-export const narrate=(text:string,language:string,engine:'offline'|'elevenlabs',signal?:AbortSignal,voice?:string,settings?:VoiceSettings)=>binary('audio',post({text,language,engine,...(voice?{voice}:{}),...(settings&&Object.keys(settings).length?{settings}:{})},signal));
+export const narrate=(text:string,language:string,engine:'offline'|'elevenlabs'|'google',signal?:AbortSignal,voice?:string,settings?:VoiceSettings)=>binary('audio',post({text,language,engine,...(voice?{voice}:{}),...(settings&&Object.keys(settings).length?{settings}:{})},signal));
 export const myVoices=()=>call<{voices:ElevenVoice[];hasKey:boolean;default?:string;error?:string}>('me/voices');
 export const myVoiceModels=(language:string)=>call<{models:{id:string;name:string}[];default:string}>('me/voice-models?language='+encodeURIComponent(language));
 // ---- editors and the public library

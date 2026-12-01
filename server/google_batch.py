@@ -1,7 +1,8 @@
-"""Google Gemini TTS Batch API, using the editor's saved AI Studio key.
+"""Google Gemini TTS, using the editor's saved AI Studio key: the Batch API for a book's audio, and one
+ordinary request for a short sample of a voice.
 
-The input and output are JSONL files. Google returns complete WAV clips; the
-caller converts them to MP3 before making them visible to readers.
+Batch input and output are JSONL files. Google returns complete WAV clips; they are converted to MP3
+before readers (or the editor choosing a voice) hear them.
 """
 from __future__ import annotations
 import base64,io,json,re,wave
@@ -10,25 +11,54 @@ import httpx,lameenc
 
 BASE='https://generativelanguage.googleapis.com'
 MODELS={'gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts'}
-VOICES={'Charon','Orus','Iapetus','Rasalgethi'}
+# Google's 30 prebuilt voices and the one-word style it gives each (ai.google.dev/gemini-api/docs/speech-generation).
+VOICE_STYLES={'Zephyr':'Bright','Puck':'Upbeat','Charon':'Informative','Kore':'Firm','Fenrir':'Excitable','Leda':'Youthful','Orus':'Firm','Aoede':'Breezy',
+ 'Callirrhoe':'Easy-going','Autonoe':'Bright','Enceladus':'Breathy','Iapetus':'Clear','Umbriel':'Easy-going','Algieba':'Smooth','Despina':'Smooth','Erinome':'Clear',
+ 'Algenib':'Gravelly','Rasalgethi':'Informative','Laomedeia':'Upbeat','Achernar':'Soft','Alnilam':'Firm','Schedar':'Even','Gacrux':'Mature','Pulcherrima':'Forward',
+ 'Achird':'Friendly','Zubenelgenubi':'Casual','Vindemiatrix':'Gentle','Sadachbia':'Lively','Sadaltager':'Knowledgeable','Sulafat':'Warm'}
+VOICES=set(VOICE_STYLES)
 
-def _check(response:httpx.Response):
+def _check(response:httpx.Response,what:str='Google Batch TTS'):
     if response.is_success:return response
     try:message=response.json().get('error',{}).get('message','')
     except (ValueError,AttributeError):message=''
-    if response.status_code in (401,403):raise PermissionError('Google rejected this API key or Batch TTS is not enabled for its paid project.')
-    if response.status_code==429:raise OverflowError('Google Batch TTS quota is exhausted. Check your AI Studio rate limits.')
-    error='Google Batch TTS returned HTTP '+str(response.status_code)+((': '+message[:180]) if message else '.')
+    if response.status_code in (401,403):raise PermissionError('Google rejected this API key or '+what+' is not enabled for its paid project.')
+    if response.status_code==429:raise OverflowError(what+' quota is exhausted. Check your AI Studio rate limits.')
+    error=what+' returned HTTP '+str(response.status_code)+((': '+message[:180]) if message else '.')
     raise (ValueError if response.status_code<500 else ConnectionError)(error)
 
 def _name(value:str,prefix:str)->str:
     if not isinstance(value,str) or not re.fullmatch(prefix+r'/[A-Za-z0-9_-]+',value):raise ValueError('Google returned an invalid batch or file name.')
     return value
 
+def _request(text:str,voice:str)->dict:
+    return {'contents':[{'role':'user','parts':[{'text':text,'speech_metadata':{'style':'Clear, calm book narration. Read every word, name, and number.'}}]}],
+            'generation_config':{'responseModalities':['AUDIO'],'speechConfig':{'voiceConfig':{'voice':voice}}}}
+
 def request_line(index:int,text:str,voice:str)->str:
-    request={'contents':[{'role':'user','parts':[{'text':text,'speech_metadata':{'style':'Clear, calm book narration. Read every word, name, and number.'}}]}],
-             'generation_config':{'responseModalities':['AUDIO'],'speechConfig':{'voiceConfig':{'voice':voice}}}}
-    return json.dumps({'key':f'part-{index}','request':request},ensure_ascii=False,separators=(',',':'))
+    return json.dumps({'key':f'part-{index}','request':_request(text,voice)},ensure_ascii=False,separators=(',',':'))
+
+def _audio(parts:list)->tuple[bytes,str]|None:
+    found=next((p.get('inlineData') or p.get('inline_data') for p in parts if isinstance(p,dict) and (p.get('inlineData') or p.get('inline_data'))),None)
+    if not found or not found.get('data'):return None
+    return base64.b64decode(found['data'],validate=True),str(found.get('mimeType') or found.get('mime_type') or '')
+
+def _as_wav(data:bytes,mime:str)->bytes:
+    """Google sends WAV; raw 16-bit mono PCM (audio/L16;rate=24000) is wrapped in a WAV header so both convert alike."""
+    if data.startswith(b'RIFF'):return data
+    rate=re.search(r'rate=(\d+)',mime);buffer=io.BytesIO()
+    with wave.open(buffer,'wb') as wav:wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(int(rate.group(1)) if rate else 24000);wav.writeframes(data)
+    return buffer.getvalue()
+
+def speak(key:str,text:str,model:str,voice:str)->bytes:
+    """One short ordinary request, to hear a voice before choosing it: the same model, voice and reading style as the batch. Returns MP3."""
+    if model not in MODELS or voice not in VOICES:raise ValueError('Choose a supported Google TTS model and voice.')
+    with httpx.Client(timeout=90) as client:
+        result=_check(client.post(BASE+'/v1beta/models/'+model+':generateContent',headers={'x-goog-api-key':key},json=_request(text,voice)),'Google TTS').json()
+    parts=((result.get('candidates') or [{}])[0].get('content') or {}).get('parts') or []
+    audio=_audio(parts)
+    if not audio:raise ValueError('Google returned no audio for this sample.')
+    return wav_to_mp3(_as_wav(*audio))
 
 def submit(key:str,tracks:list[dict],model:str,voice:str)->str:
     if model not in MODELS or voice not in VOICES:raise ValueError('Choose a supported Google TTS model and voice.')
@@ -74,11 +104,11 @@ def results(key:str,file_name:str,count:int,folder:Path)->list[Path]:
                 if not match or int(match.group(1))>=count:raise ValueError('Google returned an unexpected audio part.')
                 if item.get('error'):raise ValueError('Google could not narrate part '+str(int(match.group(1))+1)+'.')
                 parts=item.get('response',{}).get('candidates',[{}])[0].get('content',{}).get('parts',[])
-                audio=next((p.get('inlineData') or p.get('inline_data') for p in parts if p.get('inlineData') or p.get('inline_data')),None)
-                if not audio or not audio.get('data'):raise ValueError('Google returned no audio for part '+str(int(match.group(1))+1)+'.')
+                audio=_audio(parts)
+                if not audio:raise ValueError('Google returned no audio for part '+str(int(match.group(1))+1)+'.')
                 index=int(match.group(1))
                 if index in found:raise ValueError('Google returned the same audio part twice.')
-                path=folder/f'{index}.wav';path.write_bytes(base64.b64decode(audio['data'],validate=True));found[index]=path
+                path=folder/f'{index}.wav';path.write_bytes(_as_wav(*audio));found[index]=path
     if len(found)!=count:raise ValueError('Google returned only '+str(len(found))+' of '+str(count)+' audio parts.')
     return [found[i] for i in range(count)]
 

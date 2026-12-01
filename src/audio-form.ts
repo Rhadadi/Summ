@@ -42,6 +42,27 @@ export function formFrom(status:NarrationStatus|null,hasKey:boolean):Form{
 }
 export const needsConfirm=(engine:Engine,chars:number)=>engine==='google_batch'||engine==='elevenlabs'&&chars>CONFIRM_ABOVE;
 export const costUsd=(chars:number)=>Math.round(chars/1000*USD_PER_1000*100)/100;
+// ---- Google Gemini TTS
+// Google's 30 voices, each with the one-word style Google gives it (ai.google.dev/gemini-api/docs/speech-generation), in Google's order.
+// The server accepts the same names (server/google_batch.py).
+export const GOOGLE_VOICES:readonly(readonly[string,string])[]=[['Zephyr','Bright'],['Puck','Upbeat'],['Charon','Informative'],['Kore','Firm'],['Fenrir','Excitable'],['Leda','Youthful'],['Orus','Firm'],['Aoede','Breezy'],['Callirrhoe','Easy-going'],['Autonoe','Bright'],['Enceladus','Breathy'],['Iapetus','Clear'],['Umbriel','Easy-going'],['Algieba','Smooth'],['Despina','Smooth'],['Erinome','Clear'],['Algenib','Gravelly'],['Rasalgethi','Informative'],['Laomedeia','Upbeat'],['Achernar','Soft'],['Alnilam','Firm'],['Schedar','Even'],['Gacrux','Mature'],['Pulcherrima','Forward'],['Achird','Friendly'],['Zubenelgenubi','Casual'],['Vindemiatrix','Gentle'],['Sadachbia','Lively'],['Sadaltager','Knowledgeable'],['Sulafat','Warm']];
+// The styles in Persian. A table of their own, so a style word never borrows the translation of a button with the same English name.
+export const GOOGLE_STYLE_FA:Record<string,string>={Bright:'روشن',Upbeat:'شاد',Informative:'آگاهی‌بخش',Firm:'محکم',Excitable:'پرشور',Youthful:'جوان',Breezy:'سبک‌بال','Easy-going':'آسوده',Breathy:'نفس‌دار',Clear:'شفاف',Smooth:'نرم',Gravelly:'خش‌دار',Soft:'ملایم',Even:'یکدست',Mature:'پخته',Forward:'رک',Friendly:'دوستانه',Casual:'خودمانی',Gentle:'لطیف',Lively:'سرزنده',Knowledgeable:'دانا',Warm:'گرم'};
+export const GOOGLE_MODELS=[{id:'gemini-3.8-flash-tts',name:'Gemini 3.8 Flash TTS'},{id:'gemini-3.8-flash-lite-tts',name:'Gemini 3.8 Flash-Lite TTS'}] as const;
+// Google's standard prices in US$ per million tokens, text in and audio out (ai.google.dev/gemini-api/docs/pricing, checked 2026-11-30).
+// They double on 1 January 2027. Audio is 25 tokens a second. Text is about 3 characters a token (Persian, measured on a real batch).
+// The Batch API is billed at half the standard price.
+export const GOOGLE_PRICES:Record<string,{text:number;audio:number}>={'gemini-3.8-flash-tts':{text:.5,audio:9},'gemini-3.8-flash-lite-tts':{text:.5,audio:6}};
+export const GOOGLE_PRICES_DOUBLE=Date.UTC(2027,0,1),AUDIO_TOKENS_PER_SECOND=25,CHARS_PER_TEXT_TOKEN=3;
+// What Google will likely bill, in US$: almost all of it is the audio, so the estimate is as good as the length of audio.
+export function googleCostUsd(model:string,chars:number,seconds:number,{batch=true,now=Date.now()}:{batch?:boolean;now?:number}={}):number{
+ const p=GOOGLE_PRICES[model]||GOOGLE_PRICES['gemini-3.8-flash-tts'],k=(now>=GOOGLE_PRICES_DOUBLE?2:1)*(batch?.5:1);
+ return k*(chars/CHARS_PER_TEXT_TOKEN*p.text+seconds*AUDIO_TOKENS_PER_SECOND*p.audio)/1e6;
+}
+// A voice sample reads this many characters of the book (about 20 seconds of Persian).
+export const GOOGLE_SAMPLE_CHARS=220;
+// Seconds of audio for this many characters, as the server's estimate counts them (SPEECH_RATE in server/library.py).
+export const speechSeconds=(chars:number,language:string)=>chars/(language==='fa'?10.8:14);
 // A partial update with a different engine or voice leaves chapters in two voices.
 export function mixesVoices(partial:boolean,status:NarrationStatus|null,engine:Engine,voice:string,defaultVoice:string){
  if(!partial||!status||!status.tracks.length)return false;

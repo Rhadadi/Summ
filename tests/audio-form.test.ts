@@ -1,6 +1,6 @@
 import test from'node:test';
 import assert from'node:assert/strict';
-import{actionLabel,changedKeys,chosenKeys,costUsd,formFrom,mixesVoices,needsConfirm,pollMs,runPhase,sampleText,settingsOf,staleTitles,startForm}from'../src/audio-form.ts';
+import{actionLabel,changedKeys,chosenKeys,costUsd,formFrom,GOOGLE_STYLE_FA,GOOGLE_VOICES,googleCostUsd,mixesVoices,needsConfirm,pollMs,runPhase,sampleText,settingsOf,staleTitles,startForm}from'../src/audio-form.ts';
 import type{NarrationItem,NarrationStatus,PubDoc}from'../src/types';
 
 const items:NarrationItem[]=[{key:'overview',title:'Overview',chars:1000,narrated:true,stale:false},{key:'c1',title:'One',chars:2000,narrated:true,stale:true},{key:'c2',title:'Two',chars:3000,narrated:false,stale:false}];
@@ -70,4 +70,19 @@ test('a Google batch is sending until Google accepts it, then sent (the page may
 test('the page asks every 3 s, but only every 30 s while Google holds the batch',()=>{
  assert.equal(pollMs('sent'),30000);
  assert.equal(pollMs('sending'),3000);assert.equal(pollMs('making'),3000);assert.equal(pollMs('saving'),3000);assert.equal(pollMs(null),3000);
+});
+test('Google cost: audio at 25 tokens a second is nearly all of it; Batch is half price; prices double in 2027',()=>{
+ const now=Date.UTC(2026,10,30),near=(a:number,b:number)=>assert.ok(Math.abs(a-b)<1e-9,a+' is not '+b);
+ // Salt Fat Acid Heat in Persian: 78,770 characters became about 7,293 seconds of audio on Gemini 3.8 Flash TTS.
+ const flash=googleCostUsd('gemini-3.8-flash-tts',78770,7293,{now});
+ near(flash,.5*(78770/3*.5+7293*25*9)/1e6);assert.ok(flash>.82&&flash<.83);
+ assert.ok(googleCostUsd('gemini-3.8-flash-lite-tts',78770,7293,{now})<flash*.7);
+ near(googleCostUsd('gemini-3.8-flash-tts',78770,7293,{now,batch:false}),flash*2);
+ near(googleCostUsd('gemini-3.8-flash-tts',78770,7293,{now:Date.UTC(2027,0,1)}),flash*2);
+ near(googleCostUsd('unknown-model',78770,7293,{now}),flash);
+});
+test('all 30 Google voices are offered, each with a style, including the four first offered',()=>{
+ assert.equal(GOOGLE_VOICES.length,30);assert.equal(new Set(GOOGLE_VOICES.map(v=>v[0])).size,30);
+ assert.ok(GOOGLE_VOICES.every(v=>v[1].length>2&&GOOGLE_STYLE_FA[v[1]]),'every style has a Persian word');
+ assert.ok(['Charon','Orus','Iapetus','Rasalgethi'].every(n=>GOOGLE_VOICES.some(v=>v[0]===n)));
 });
