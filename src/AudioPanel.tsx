@@ -2,10 +2,10 @@
 // own ElevenLabs voice. Owners and editors only. The server does the work; this polls its status every 3 s while a run is going.
 import{useEffect,useMemo,useRef,useState}from'react';
 import{Alert,Button,Checkbox,Chip,CircularProgress,Dialog,DialogActions,DialogContent,DialogTitle,FormControlLabel,IconButton,LinearProgress,MenuItem,Slider,Switch,Tab,Tabs,TextField,useMediaQuery}from'@mui/material';
-import{CloseRounded,DeleteOutlineRounded,GraphicEqRounded,PauseRounded,PlayArrowRounded,ReplayRounded,StopRounded,WarningAmberRounded}from'@mui/icons-material';
+import{CloseRounded,CloudDoneRounded,DeleteOutlineRounded,GraphicEqRounded,PauseRounded,PlayArrowRounded,ReplayRounded,StopRounded,WarningAmberRounded}from'@mui/icons-material';
 import type{Account,ElevenVoice,NarrationEstimate,NarrationStatus,PubDoc}from'./types';
 import{ApiError,cancelNarration,deleteNarration,estimateNarration,myVoiceModels,myVoices,narrate,narrationStatus,saveVoiceKey,startNarration}from'./api';
-import{actionLabel,changedKeys,chosenKeys,charsOf,costUsd,ELEVEN_SPEED,formFrom,mixesVoices,minutes,needsConfirm,OFFLINE_SPEED,RECOMMENDED,sampleText,settingsOf,type Form}from'./audio-form.ts';
+import{actionLabel,changedKeys,chosenKeys,charsOf,costUsd,ELEVEN_SPEED,formFrom,mixesVoices,minutes,needsConfirm,OFFLINE_SPEED,pollMs,RECOMMENDED,runPhase,sampleText,settingsOf,type Form}from'./audio-form.ts';
 import{languages}from'./core';
 import{num,rtl as isRtl,tr}from'./i18n';
 import'./audio.css';
@@ -45,7 +45,14 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
  const before=useRef<string>('');
  const refresh=()=>narrationStatus(bookId,language,true).then(s=>{setStatus(s);setLoadError('');}).catch(e=>setLoadError((e as Error).message));
  useEffect(()=>{void refresh();},[bookId,language]);  // eslint-disable-line react-hooks/exhaustive-deps
- useEffect(()=>{if(!running)return;const t=setInterval(()=>void refresh(),3000);return()=>clearInterval(t);},[running,bookId,language]);  // eslint-disable-line react-hooks/exhaustive-deps
+ // While Google holds a batch the page asks every 30 s, as the server does; coming back to the tab asks at once.
+ const phase=runPhase(status);
+ useEffect(()=>{
+  if(!running)return;
+  const t=setInterval(()=>void refresh(),pollMs(phase)),back=()=>{if(document.visibilityState==='visible')void refresh();};
+  document.addEventListener('visibilitychange',back);
+  return()=>{clearInterval(t);document.removeEventListener('visibilitychange',back);};
+ },[running,phase,bookId,language]);  // eslint-disable-line react-hooks/exhaustive-deps
  useEffect(()=>{
   if(!status)return;
   // The first answer sets the form to what made the current audio and opens the form when there is none; later answers only report changes.
@@ -108,6 +115,8 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
  const mins=status&&status.tracks.length&&status.tracks.every(t=>t.seconds!=null)?minutes(status.tracks.reduce((n,t)=>n+(t.seconds||0),0)):null;
  const speedUsed=status?.settings?.speed??1;
  const made=status?.updated?new Date(status.updated*1000).toLocaleDateString(lang==='fa'?'fa-IR':undefined,{dateStyle:'medium'}):'';
+ // When Google accepted a batch: the time alone today, with the date on another day.
+ const sentAt=(()=>{if(!status?.updated)return'';const d=new Date(status.updated*1000),today=d.toDateString()===new Date().toDateString();return d.toLocaleString(lang==='fa'?'fa-IR':undefined,today?{timeStyle:'short'}:{dateStyle:'medium',timeStyle:'short'});})();
  const runEngine=status?.runEngine||status?.engine;
  const state=!status?'load':running?'running':status.status==='failed'?'failed':hasAudio?'ready':'none';
  if(!versions.length)return null;
@@ -115,10 +124,13 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
   {unsaved&&<Alert severity="info" icon={<WarningAmberRounded/>}>{L('Audio is made from the saved text. Save first.')}</Alert>}
   {loadError&&<Alert severity="error">{loadError}</Alert>}
   {/* ---- status card */}
-  <section className={'au-card '+state} aria-live="polite">
+  <section className={'au-card '+state+(phase==='sent'?' sent':'')} aria-live="polite">
    {state==='load'&&<div className="au-line"><CircularProgress size={18}/><span>{L('Checking the audio…')}</span></div>}
    {state==='none'&&<div className="au-head"><span className="au-badge"><GraphicEqRounded/></span><div><strong>{L('No audio yet')}</strong><p>{L('Readers don’t see a Listen button until you make one.')}</p></div></div>}
-   {state==='running'&&<><div className="au-head"><span className="au-badge on"><CircularProgress size={22}/></span><div><strong>{L(runEngine==='google_batch'?'Google is preparing the audio…':'Making audio…')}</strong><p>{runEngine==='google_batch'&&status!.done===0?L(status!.batchState==='uploading'?'Uploading the batch…':'Batch submitted. It may take up to 24 hours.'):L('part')+' '+N(Math.min(status!.total,status!.done+1))+' '+L('of')+' '+N(status!.total)+' · '+engineLabel(runEngine)}</p></div><Button className="au-stop" size="small" color="inherit" disabled={busy==='stop'} startIcon={<StopRounded/>} onClick={stop}>{L('Stop')}</Button></div><LinearProgress variant={status!.done?'determinate':'indeterminate'} value={status!.total?status!.done/status!.total*100:0}/></>}
+   {/* A Google batch: 'sending' for a few seconds, then 'sent' (Google has it; the server collects the audio, so the page may close), then 'saving' */}
+   {state==='running'&&<><div className="au-head">{phase==='sent'?<span className="au-badge ok"><CloudDoneRounded/></span>:<span className="au-badge on"><CircularProgress size={22}/></span>}<div><strong>{L(phase==='sent'?'Sent to Google':phase==='sending'?'Sending the text to Google…':phase==='saving'?'Saving the audio from Google…':'Making audio…')}</strong><p>{phase==='sent'?(sentAt?L('Google accepted the request at {time}.').replace('{time}',sentAt):L('Google accepted the request.')):phase==='sending'?L('This takes a few seconds.'):L('part')+' '+N(Math.min(status!.total,status!.done+1))+' '+L('of')+' '+N(status!.total)+' · '+engineLabel(runEngine)}</p></div><Button className="au-stop" size="small" color="inherit" disabled={busy==='stop'} startIcon={<StopRounded/>} onClick={stop}>{L('Stop')}</Button></div>
+    {phase==='sent'?<p className="au-safe">{L('You can close this page. The server collects the audio when Google finishes, within 24 hours and often sooner.')}</p>
+     :<><LinearProgress variant={status!.done?'determinate':'indeterminate'} value={status!.total?status!.done/status!.total*100:0}/>{phase!=='sending'&&<p className="au-note">{L('This continues on the server if you close this page.')}</p>}</>}</>}
    {state==='ready'&&<><div className="au-head"><span className="au-badge ok"><GraphicEqRounded/></span><div><strong>{L('Audio is ready')}</strong>
      <p>{N(status!.tracks.length)+' '+L(status!.tracks.length===1?'part':'parts')+(mins?' · '+L('about')+' '+N(mins)+' '+L('min'):'')+' · '+engineLabel(status!.engine)+(status!.engine==='offline'||status!.engine==='elevenlabs'?' '+N(speedUsed)+'×':'')+(made?' · '+L('made')+' '+made:'')}</p></div></div>
     <div className="au-actions">
@@ -132,7 +144,7 @@ function LanguageAudio({bookId,doc,lang,language,hasKey,hasGoogleKey,defaultVoic
    {state==='failed'&&<><div className="au-head"><span className="au-badge bad"><WarningAmberRounded/></span><div><strong>{L('The audio could not be made')}</strong><p className="au-err">{status!.error}</p></div></div>
     <div className="au-actions"><Button size="small" variant="contained" disableElevation startIcon={<ReplayRounded/>} disabled={!!busy||unsaved||nothing} onClick={go}>{L('Try again')}</Button></div>
     {hasAudio&&<p className="au-note">{L('The previous audio is still available to listeners.')}</p>}</>}
-   {(running||hasAudio)&&<p className="au-note">{L('Listeners keep hearing the current audio until the new one is ready.')}</p>}
+   {hasAudio&&<p className="au-note">{L('Listeners keep hearing the current audio until the new one is ready.')}</p>}
   </section>
   {error&&<Alert severity="error" onClose={()=>setError('')}>{error}</Alert>}{note&&<Alert severity="success" onClose={()=>setNote('')}>{note}</Alert>}
   {/* ---- make audio */}

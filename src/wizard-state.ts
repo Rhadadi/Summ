@@ -1,12 +1,11 @@
 import type{ArtResult,Summary,SummaryParagraph}from'./types';
 import type{ChapterChoice,Proposal,Source}from'./new-book';
 
-export type WizardVoice='none'|'offline'|'elevenlabs'|'google_batch';
 export interface SavedWizardState{
  version:1;fileName:string;step:number;proposal:Proposal;chapters:ChapterChoice[];
  chapterEdits:Record<string,SummaryParagraph[]>;
  wants:{details:boolean;reception:boolean;background:boolean;overview:boolean};
- voices:Record<string,WizardVoice>;visibility:'public'|'unlisted';slide:'art'|'cover'|'none';
+ visibility:'public'|'unlisted';slide:'art'|'cover'|'none';
  fit:'fill'|'whole';artPick:ArtResult|null;coverChoice:'zip'|'saved'|'none';
  singleChapterConfirmed:boolean;stagedId:string|null;stagedRev:string|null;
 }

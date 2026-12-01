@@ -10,6 +10,7 @@ import{store}from'./storage';
 import{availableVersions,buildDoc,collectFigures,coverBlob,figureBlob,versionData,type Entry}from'./publish';
 import{publishProblems}from'./replace-import';
 import{depthLabels,displayName,languages,sectionKind}from'./core';
+import{pollMs,runPhase}from'./audio-form.ts';
 import{chapterTitle}from'./bookData';
 
 const VOICES=['en','fa','de','es','fr','tr','zh','ar'];
@@ -43,10 +44,11 @@ export default function PublishDialog({hasVoiceKey=false,hasGoogleKey=false,onAc
  const kinds=book.chapters.map((c,i)=>sectionKind(c,i,book.chapters));
  const hasOverview=entries.some(e=>!!e.data.report?.overview&&e.data.report.language===e.choice.language);
  const link=done?location.origin+'/b/'+done.slug:'';
+ const phase=runPhase(status);
  useEffect(()=>{
   if(!done||status?.status!=='running')return;
-  const t=setInterval(()=>narrationStatus(done.id,language).then(setStatus).catch(()=>{}),3000);return()=>clearInterval(t);
- },[done,status?.status,language]);
+  const t=setInterval(()=>narrationStatus(done.id,language).then(setStatus).catch(()=>{}),pollMs(phase));return()=>clearInterval(t);
+ },[done,status?.status,phase,language]);
  async function publish(){
   if(book.published&&!confirm('Update the published book from this device? This replaces text and metadata edited directly in the published workspace.'))return;
   setBusy('publish');setError('');
@@ -119,7 +121,8 @@ export default function PublishDialog({hasVoiceKey=false,hasGoogleKey=false,onAc
       <MenuItem value="google_batch" disabled={!hasGoogleKey}>{hasGoogleKey?'Google Batch · Flash TTS · Charon':'Google Batch · add your Gemini key in Account'}</MenuItem></TextField></label>;})}</div>
     <p className="settings-help">Google Batch uses your paid Gemini project and can take up to 24 hours. To choose Flash-Lite or another voice before billing, publish without audio, then use the book’s Audio tab.</p>
    </>}
-   {status&&status.status!=='none'&&<div className="pub-status">{status.status==='running'&&<><LinearProgress variant={status.runEngine==='google_batch'?'indeterminate':'determinate'} value={status.total?status.done/status.total*100:0}/><span>{status.runEngine==='google_batch'?'Google Batch submitted. It may take up to 24 hours.':'Preparing narration '+status.done+' of '+status.total+'…'}</span></>}{status.status==='ready'&&<Alert severity="success">Narration is ready: {status.total} parts.</Alert>}{status.status==='failed'&&<Alert severity="error">Narration failed: {status.error}</Alert>}</div>}
+   {status&&status.status!=='none'&&<div className="pub-status">{phase==='sent'&&<Alert severity="success">Sent to Google: it accepted the narration request. You can close this window; the server collects the audio when Google finishes, within 24 hours and often sooner.</Alert>}
+    {status.status==='running'&&phase!=='sent'&&<><LinearProgress variant={phase==='sending'||!status.done?'indeterminate':'determinate'} value={status.total?status.done/status.total*100:0}/><span>{phase==='sending'?'Sending the text to Google… This takes a few seconds.':(phase==='saving'?'Saving the audio from Google: ':'Preparing narration ')+status.done+' of '+status.total+'… It continues on the server if you close this window.'}</span></>}{status.status==='ready'&&<Alert severity="success">Narration is ready: {status.total} parts.</Alert>}{status.status==='failed'&&<Alert severity="error">Narration failed: {status.error}</Alert>}</div>}
    {done&&<Alert severity="success" sx={{mt:2}} action={<><Button size="small" startIcon={<ContentCopyRounded/>} onClick={()=>navigator.clipboard?.writeText(link)}>Copy</Button><Button size="small" component="a" href={link} target="_blank" rel="noopener noreferrer" startIcon={<OpenInNewRounded/>}>Open</Button></>}>Published. <span className="pub-link">{link}</span></Alert>}
    {error&&<Alert severity="error" sx={{mt:2}}>{error}</Alert>}
   </DialogContent>

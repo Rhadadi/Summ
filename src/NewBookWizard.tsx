@@ -3,14 +3,16 @@ import{Accordion,AccordionDetails,AccordionSummary,Alert,Button,ButtonBase,Check
 import{AutoAwesomeRounded,CheckCircleRounded,CloseRounded,ContentCopyRounded,ErrorOutlineRounded,ExpandMoreRounded,FolderZipOutlined,MenuBookRounded,OpenInNewRounded,RemoveCircleOutlineRounded}from'@mui/icons-material';
 import ArtPicker from'./ArtPicker';
 import ReviewDialog from'./ReviewDialog';
-import type{ArtResult,PubBook,PubPara}from'./types';
-import{ApiError,artIdeas,bookInfo,coverImage,editorialAssist,identifyBook,libraryBook,publishBook,researchReview,setSlide,setVisibility as setBookVisibility,startNarration,uploadCover,uploadFigure}from'./api';
+import type{ArtResult,PubBook,PubDoc,PubPara}from'./types';
+import AudioPanel from'./AudioPanel';
+import type{AudioEnv}from'./audio-form.ts';
+import{ApiError,artIdeas,bookInfo,coverImage,editorialAssist,identifyBook,libraryBook,publishBook,researchReview,setSlide,setVisibility as setBookVisibility,uploadCover,uploadFigure}from'./api';
 import{coverBlob,figureBlob}from'./publish';
 import{languages}from'./core';
 import{readSummaryFiles}from'./summary-import';
 import{parseSummaries}from'./replace-import';
 import{compose,defaultChapters,hasOverview,identifyText,leadLanguage,overviewSource,sourceFromZip,type ChapterChoice,type Proposal,type Source}from'./new-book';
-import{applyChapterEdits,chapterEditKey,withChapterParagraphs,type SavedWizardState,type WizardVoice}from'./wizard-state';
+import{applyChapterEdits,chapterEditKey,withChapterParagraphs,type SavedWizardState}from'./wizard-state';
 import{createWizardDraft,deleteDraftCover,deleteWizardDraft,getDraftCover,getDraftSource,getWizardDraft,listWizardDrafts,putDraftCover,putDraftSource,saveWizardDraft,type WizardDraftMeta}from'./wizard-drafts';
 import type{SummaryParagraph}from'./types';
 
@@ -18,8 +20,6 @@ import type{SummaryParagraph}from'./types';
 // AI prepares while the editor checks the chapters, then publishing. Every AI part can fail on its own without stopping the rest.
 type TaskId='identify'|'details'|'reception'|'background'|'overview';
 type Task={state:'idle'|'running'|'done'|'failed'|'off';message?:string};
-type Voice=WizardVoice;
-const VOICES=['en','fa','de','es','fr','tr','zh','ar'];
 const STEPS=['Source','Chapters','Details','Review'];
 const languageName=(code:string)=>languages.find(l=>l.code===code)?.label.replace(/.*· /,'').replace(/ \(.*/,'')||code;
 const paragraphCount=(count:number)=>count+' paragraph'+(count===1?'':'s');
@@ -29,8 +29,8 @@ const freshTasks=():Record<TaskId,Task>=>({identify:{state:'idle'},details:{stat
 // The reason, said so the editor can act on it; a missing key is not a failure of the book.
 const reason=(e:unknown)=>e instanceof ApiError&&e.status===412?'Needs your Gemini key (Account).':e instanceof ApiError&&e.status===401?'Sign in again to use AI.':e instanceof Error?e.message:'Something went wrong.';
 
-interface Props{hasKey:boolean;hasVoiceKey:boolean;initial?:Source|null;initialCover?:Blob|null;resumeDraftId?:string|null;onWholeBook:(file:File)=>void;onOtherSource:()=>void;onClose:()=>void;onPublished:(b:PubBook)=>void;onAccount:()=>void;onOpen:(slug:string)=>void;onEdit:(id:string)=>void}
-export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCover=null,resumeDraftId=null,onWholeBook,onOtherSource,onClose,onPublished,onAccount,onOpen,onEdit}:Props){
+interface Props{hasKey:boolean;audio?:AudioEnv;initial?:Source|null;initialCover?:Blob|null;resumeDraftId?:string|null;onWholeBook:(file:File)=>void;onOtherSource:()=>void;onClose:()=>void;onPublished:(b:PubBook)=>void;onAccount:()=>void;onOpen:(slug:string)=>void;onEdit:(id:string)=>void}
+export default function NewBookWizard({hasKey,audio,initial=null,initialCover=null,resumeDraftId=null,onWholeBook,onOtherSource,onClose,onPublished,onAccount,onOpen,onEdit}:Props){
  const phone=useMediaQuery('(max-width:699px)');
  const zipInput=useRef<HTMLInputElement>(null),bookInput=useRef<HTMLInputElement>(null),coverInput=useRef<HTMLInputElement>(null);
  const stepHeading=useRef<HTMLHeadingElement>(null),previousStep=useRef(0);
@@ -40,7 +40,7 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
   return{...blankProposal(),title:named,originalTitle:named!==initial.book.title?initial.book.title:'',author:initial.book.author==='Author not supplied'?'':initial.book.author};});
  const[chapters,setChapters]=useState<ChapterChoice[]>(()=>initial?defaultChapters(initial):[]);
  const[wants,setWants]=useState({details:true,reception:false,background:false,overview:hasKey});
- const[voices,setVoices]=useState<Record<string,Voice>>({}),[visibility,setVisibility]=useState<'public'|'unlisted'>('public');
+ const[visibility,setVisibility]=useState<'public'|'unlisted'>('public');
  const[tasks,setTasks]=useState<Record<TaskId,Task>>(freshTasks);
  const[covers,setCovers]=useState<string[]>([]),[cover,setCover]=useState<{blob:Blob;url:string;from:string}|null>(null);
  const[coverChoice,setCoverChoice]=useState<'zip'|'saved'|'none'>(initial?.cover?'zip':'none');
@@ -55,7 +55,7 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
  const identifyRun=useRef(0),detailsRun=useRef(0),overviewRun=useRef(0),receptionRun=useRef(0),backgroundRun=useRef(0);
  const invalidateAsync=()=>{identifyRun.current++;detailsRun.current++;overviewRun.current++;receptionRun.current++;backgroundRun.current++;};
  const coverRef=useRef(cover);coverRef.current=cover;
- const[progress,setProgress]=useState<{text:string;ok:boolean|null}[]>([]),[publishing,setPublishing]=useState(false),[done,setDone]=useState<PubBook|null>(null);
+ const[progress,setProgress]=useState<{text:string;ok:boolean|null}[]>([]),[publishing,setPublishing]=useState(false),[done,setDone]=useState<PubBook|null>(null),[doneDoc,setDoneDoc]=useState<PubDoc|null>(null);
  const lang=source?leadLanguage(source):'fa';
  useEffect(()=>{if(previousStep.current!==step){previousStep.current=step;requestAnimationFrame(()=>stepHeading.current?.focus());}},[step]);
  const set=(patch:Partial<Proposal>)=>setP(x=>({...x,...patch}));
@@ -64,7 +64,7 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
  const mark=(id:TaskId,state:Task['state'],message?:string)=>setTasks(t=>({...t,[id]:{state,message}}));
  const live=useRef(true);useEffect(()=>()=>{live.current=false;},[]);
  const useCover=async(blob:Blob,from:string,save=true)=>{const b=await coverBlob(blob);if(save&&draftIdRef.current)try{await putDraftCover(draftIdRef.current,b);}catch(e){setDraftStatus('Cover not saved: '+reason(e));throw e;}setCover(old=>{if(old)URL.revokeObjectURL(old.url);return{blob:b,url:URL.createObjectURL(b),from};});setCoverChoice(from==='the ZIP'?'zip':'saved');};
- const snapshot=():SavedWizardState=>({version:1,fileName,step,proposal:p,chapters,chapterEdits,wants,voices,visibility,slide,fit,artPick,coverChoice,singleChapterConfirmed,stagedId,stagedRev});
+ const snapshot=():SavedWizardState=>({version:1,fileName,step,proposal:p,chapters,chapterEdits,wants,visibility,slide,fit,artPick,coverChoice,singleChapterConfirmed,stagedId,stagedRev});
  async function persist(state:SavedWizardState){
   const id=draftIdRef.current;if(!id)return;
   setDraftStatus('Saving draft…');
@@ -83,7 +83,7 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
   if(!draftId||!source||restoring||done||publishing)return;
   const timer=setTimeout(()=>{void persist(snapshot()).catch(e=>setDraftStatus('Draft not saved: '+reason(e)));},700);
   return()=>clearTimeout(timer);
- },[draftId,source,restoring,done,publishing,step,p,chapters,chapterEdits,wants,voices,visibility,slide,fit,artPick,coverChoice,singleChapterConfirmed,stagedId,stagedRev]);// eslint-disable-line react-hooks/exhaustive-deps
+ },[draftId,source,restoring,done,publishing,step,p,chapters,chapterEdits,wants,visibility,slide,fit,artPick,coverChoice,singleChapterConfirmed,stagedId,stagedRev]);// eslint-disable-line react-hooks/exhaustive-deps
  async function resume(id:string){
   invalidateAsync();setTasks(freshTasks());setRestoring(true);setError('');
   try{
@@ -96,7 +96,7 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
    const state=saved.state;
    setSource(applyChapterEdits(fresh,state.chapterEdits||{}));setFileName(name);
    setP(state.proposal);setChapters(state.chapters);setChapterEdits(state.chapterEdits||{});
-   setWants(state.wants);setVoices(state.voices);setVisibility(state.visibility);
+   setWants(state.wants);setVisibility(state.visibility);
    setSlideMode(state.slide);setFit(state.fit);setArtPick(state.artPick);setSingleChapterConfirmed(Boolean(state.singleChapterConfirmed));setStagedId(state.stagedId||null);setStagedRev(state.stagedRev||null);
    setStep(Math.max(0,Math.min(3,state.step)));identityConfirmed.current=state.step>0;
    if(state.coverChoice==='none')setCover(null);
@@ -177,7 +177,7 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
    let createdId:string|null=null;
    try{
     setDraftStatus('Saving source…');
-    const state:SavedWizardState={version:1,fileName:file.name,step:0,proposal,chapters:selected,chapterEdits:{},wants,voices,visibility,slide,fit,artPick:null,coverChoice:s.cover?'zip':'none',singleChapterConfirmed:false,stagedId:null,stagedRev:null};
+    const state:SavedWizardState={version:1,fileName:file.name,step:0,proposal,chapters:selected,chapterEdits:{},wants,visibility,slide,fit,artPick:null,coverChoice:s.cover?'zip':'none',singleChapterConfirmed:false,stagedId:null,stagedRev:null};
     const created=await createWizardDraft(state);
     createdId=created.id;
     const upload=new File([file],file.name,{type:/\.zip$/i.test(file.name)?'application/zip':'text/markdown'});
@@ -189,8 +189,6 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
   }catch(e){setError(e instanceof Error?e.message:'That file could not be read.');}finally{setReading(false);}
  }
  const composed=useMemo(()=>source?compose(source,chapters,p):null,[source,chapters,p]);
- const voiceFor=(l:string):Voice=>voices[l]??'none';
- const langs=source?[...new Set(source.versions.map(v=>v.language))]:[];
  const warnings=[...new Set([...(source?.book.warnings||[]),...(composed?.warnings||[])])];
  const editChapter=(versionId:string,chapterId:string,paragraphs:SummaryParagraph[])=>{
   overviewRun.current++;
@@ -218,11 +216,9 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
     const caption=slide==='art'&&artPick?{text:[artPick.title,artPick.artist,artPick.year].filter(Boolean).join(', ').slice(0,200),url:artPick.page}:undefined;
     await setSlide(result.id,slide,slide==='art'?artPick!.file:undefined,fit,caption).then(()=>fix(i,'Home page background set',true)).catch(e=>{mediaFailed=true;fix(i,'Background failed: '+reason(e),false);});}
    if(mediaFailed){setError('The book is staged as unlisted. Fix the failed uploads, then choose Retry publishing. No duplicate book will be created.');return;}
-   let published=await libraryBook(result.id);
+   let published=await libraryBook(result.id);setDoneDoc(published.doc);
    if(visibility==='public'){const i=lines.length;say('Adding the finished book to the library…',null);published=await setBookVisibility(result.id,'public');fix(i,'Book is public',true);}
    else fix(0,'Book is ready at its unlisted link',true);
-   for(const l of langs.filter(x=>VOICES.includes(x)&&voiceFor(x)!=='none')){const v=composed.doc.versions.find(x=>x.language===l)!;const i=lines.length;say('Starting the '+languageName(l)+' narration…',null);
-    await startNarration(result.id,l,v.type,voiceFor(l) as 'offline'|'elevenlabs'|'google_batch').then(()=>fix(i,languageName(l)+(voiceFor(l)==='google_batch'?' Google batch submitted; it may take up to 24 hours':' narration started; it is ready in a few minutes'),true)).catch(e=>fix(i,'The '+languageName(l)+' narration could not start: '+reason(e)+' Start it later from the book’s Audio tab.',false));}
    if(draftIdRef.current)await deleteWizardDraft(draftIdRef.current).catch(e=>setDraftStatus('Book published, but draft cleanup failed: '+reason(e)));
    setDone(published);onPublished(published);
   }catch(e){if(!lines.length||lines[0].ok===null){setProgress([]);setError('Nothing was published. '+reason(e));}else setError(reason(e));}
@@ -277,7 +273,7 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
     </div>
     <div className="nb-lookup-results">{hasKey&&status('identify','Book identity')}{status('details','Catalogue details')}</div>
     <div className="wizard-bar" style={{marginTop:8}}><span style={{flex:1}}/><Button size="small" disabled={!p.title.trim()&&!p.originalTitle.trim()} onClick={()=>details(p.originalTitle||p.title,p.author)}>Look up details and covers again</Button></div>
-    <Accordion className="nb-optional"><AccordionSummary expandIcon={<ExpandMoreRounded/>}>Optional AI research and audio</AccordionSummary><AccordionDetails>
+    <Accordion className="nb-optional"><AccordionSummary expandIcon={<ExpandMoreRounded/>}>Optional AI research</AccordionSummary><AccordionDetails>
     <h4 className="pub-h">What should AI prepare?</h4>
     {!hasKey&&<Alert severity="info" sx={{mb:1}} action={<Button size="small" onClick={onAccount}>Account</Button>}>AI drafting uses your own Gemini key. Without it you still get the catalogue details and covers, and you can write the rest yourself.</Alert>}
     <div className="wizard-langs">
@@ -285,13 +281,6 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
      <FormControlLabel control={<Checkbox size="small" checked={wants.background} disabled={!hasKey} onChange={e=>setWants(w=>({...w,background:e.target.checked}))}/>} label="A painting for the home page background"/>
      {!hasOverview(source)&&<FormControlLabel control={<Checkbox size="small" checked={wants.overview} disabled={!hasKey} onChange={e=>setWants(w=>({...w,overview:e.target.checked}))}/>} label="An overview (the ZIP has none)"/>}
     </div>
-    <h4 className="pub-h">Audio</h4>
-    <div className="pub-audio">{langs.filter(l=>VOICES.includes(l)).map(l=><label key={l}><span>{languageName(l)}</span>
-     <TextField select size="small" value={voiceFor(l)} onChange={e=>setVoices(v=>({...v,[l]:e.target.value as Voice}))}>
-      <MenuItem value="none">No audio</MenuItem><MenuItem value="offline">Free offline voice</MenuItem>
-      <MenuItem value="elevenlabs" disabled={!hasVoiceKey}>{hasVoiceKey?'ElevenLabs · about '+Math.round((composed?.chars[l]||0)/1000)+'k characters':'ElevenLabs · add your key in Account'}</MenuItem>
-      <MenuItem value="google_batch" disabled={!hasKey}>{hasKey?'Google Batch · Flash TTS · Charon':'Google Batch · add your Gemini key in Account'}</MenuItem></TextField></label>)}</div>
-    <p className="settings-help">ElevenLabs uses your plan. Google Batch uses your paid Gemini project and may take up to 24 hours. To choose Flash-Lite or another voice before billing, choose No audio here and use the book’s Audio tab after publishing.</p>
     </AccordionDetails></Accordion>
    </section>}
 
@@ -384,7 +373,7 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
       <li>{cover?<CheckCircleRounded fontSize="small"/>:<RemoveCircleOutlineRounded fontSize="small"/>}{cover?'Cover':'No cover (a lettered one is shown)'}</li>
       <li>{p.review&&p.reviewApproved?<CheckCircleRounded fontSize="small"/>:<RemoveCircleOutlineRounded fontSize="small"/>}{p.review&&p.reviewApproved?'Reception':'No reception'}</li>
       <li><CheckCircleRounded fontSize="small"/>{slide==='art'&&artPick?'Background: '+artPick.title.slice(0,60):slide==='cover'?'Background: the cover':'Background: the gallery rotation'}</li>
-      <li><CheckCircleRounded fontSize="small"/>{langs.some(l=>voiceFor(l)!=='none')?'Audio: '+langs.filter(l=>voiceFor(l)!=='none').map(l=>languageName(l)+' ('+(voiceFor(l)==='elevenlabs'?'ElevenLabs':voiceFor(l)==='google_batch'?'Google Batch':'offline voice')+')').join(', '):'No audio'}</li>
+      <li><RemoveCircleOutlineRounded fontSize="small"/>Audio: make it here right after publishing</li>
       {composed.figures.length>0&&<li><CheckCircleRounded fontSize="small"/>{composed.figures.length} figures (make sure you may publish them)</li>}
      </ul>
      <h4 className="pub-h">Who can find it?</h4>
@@ -393,6 +382,8 @@ export default function NewBookWizard({hasKey,hasVoiceKey,initial=null,initialCo
     {progress.length>0&&<ul className="nb-check nb-progress">{progress.map((x,i)=><li key={i}>{x.ok===null?<span className="nb-progress-word">In progress</span>:x.ok?<CheckCircleRounded fontSize="small"/>:<ErrorOutlineRounded fontSize="small" color="warning"/>}{x.text}</li>)}</ul>}
     {done&&<Alert severity="success" sx={{mt:2}}>Published. Change anything later in the book editor; to swap chapter summaries, use “Replace from a ZIP” there.
      <div className="wizard-bar" style={{marginTop:8}}><Button size="small" variant="contained" onClick={()=>onOpen(done.slug)}>Open the book</Button><Button size="small" onClick={()=>onEdit(done.id)}>Book editor</Button><Button size="small" startIcon={<ContentCopyRounded/>} onClick={()=>navigator.clipboard?.writeText(location.origin+'/b/'+done.slug)}>Copy link</Button></div></Alert>}
+    {done&&doneDoc&&audio&&<div className="nb-audio"><h4 className="pub-h">Audio</h4><p className="settings-help">Make narration now, or any time later from the book’s Audio button. It is made on the server; the status below says when this window can be closed.</p>
+     <AudioPanel bookId={done.id} doc={doneDoc} lang="en" startLanguage={lang} {...audio}/></div>}
    </section>}
    {error&&<Alert severity="error" sx={{mt:2}} onClose={()=>setError('')}>{error}</Alert>}
   </DialogContent>

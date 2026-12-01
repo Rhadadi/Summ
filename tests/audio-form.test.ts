@@ -1,6 +1,6 @@
 import test from'node:test';
 import assert from'node:assert/strict';
-import{actionLabel,changedKeys,chosenKeys,costUsd,formFrom,mixesVoices,needsConfirm,sampleText,settingsOf,staleTitles,startForm}from'../src/audio-form.ts';
+import{actionLabel,changedKeys,chosenKeys,costUsd,formFrom,mixesVoices,needsConfirm,pollMs,runPhase,sampleText,settingsOf,staleTitles,startForm}from'../src/audio-form.ts';
 import type{NarrationItem,NarrationStatus,PubDoc}from'../src/types';
 
 const items:NarrationItem[]=[{key:'overview',title:'Overview',chars:1000,narrated:true,stale:false},{key:'c1',title:'One',chars:2000,narrated:true,stale:true},{key:'c2',title:'Two',chars:3000,narrated:false,stale:false}];
@@ -56,4 +56,18 @@ test('the preview sample is plain text from the first chosen item, about 250 cha
 });
 test('stale titles for the notice',()=>{
  assert.deepEqual(staleTitles(doc,'fa',['overview','c1'],'مرور'),['مرور','یک']);
+});
+
+test('a Google batch is sending until Google accepts it, then sent (the page may close), then saving; other engines are making',()=>{
+ const run=(over:Partial<NarrationStatus>)=>status({status:'running',done:0,total:12,tracks:[],...over});
+ assert.equal(runPhase(run({runEngine:'google_batch',batchState:'uploading'})),'sending');
+ assert.equal(runPhase(run({runEngine:'google_batch',batchState:'submitted'})),'sent');
+ assert.equal(runPhase(run({runEngine:'google_batch',batchState:'submitted',done:3})),'saving');
+ assert.equal(runPhase(run({runEngine:'offline'})),'making');
+ assert.equal(runPhase(run({engine:'google_batch',batchState:'submitted'})),'sent');
+ assert.equal(runPhase(status()),null);assert.equal(runPhase(null),null);
+});
+test('the page asks every 3 s, but only every 30 s while Google holds the batch',()=>{
+ assert.equal(pollMs('sent'),30000);
+ assert.equal(pollMs('sending'),3000);assert.equal(pollMs('making'),3000);assert.equal(pollMs('saving'),3000);assert.equal(pollMs(null),3000);
 });

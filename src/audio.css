@@ -15,6 +15,9 @@
 .au-line{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13.5px}
 .au-actions{display:flex;flex-wrap:wrap;gap:8px}.au-actions .MuiButton-root,.au-submit .MuiButton-root,.au-open.MuiButton-root,.au-stop.MuiButton-root{text-transform:none;font-weight:600}
 .au-note{margin:0;color:var(--muted);font-size:12.5px;line-height:1.7}
+/* A Google batch that Google has accepted: the card turns green and says plainly that the page may be closed */
+.au-card.sent{border-color:color-mix(in srgb,var(--mint-ink) 40%,var(--line))}
+.au-safe{margin:0;padding:8px 12px;border-radius:10px;background:var(--mint);color:var(--mint-ink);font-size:13.5px;line-height:1.7}
 .au-audio{width:100%;height:44px}
 .au-stale{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:12px;background:#fbf1d9;color:#6b4d00}
 .au-stale p{flex:1 1 220px;margin:0;font-size:13.5px;line-height:1.7}.au-stale .MuiChip-root{background:#f1d88f;color:#5a4000;font-weight:600}.au-stale .MuiChip-icon{color:#5a4000}

@@ -68,6 +68,18 @@ export function actionLabel(hasAudio:boolean,scope:Scope,count:number):{text:str
  if(scope==='all')return{text:'Replace audio',n:0};
  return{text:count===1?'Update 1 chapter':'Update {n} chapters',n:count};
 }
+// Where a running job is. A Google batch is sent to Google in a few seconds ('sending'), then waits there for up to 24 hours
+// ('sent': Google has the request and the server collects the audio itself, so the page may be closed), then is saved ('saving').
+// Other engines make the audio on the server part by part ('making').
+export type RunPhase='making'|'sending'|'sent'|'saving';
+export function runPhase(s:Pick<NarrationStatus,'status'|'runEngine'|'engine'|'batchState'|'done'>|null):RunPhase|null{
+ if(!s||s.status!=='running')return null;
+ if((s.runEngine||s.engine)!=='google_batch')return'making';
+ if(s.done>0)return'saving';
+ return s.batchState==='submitted'?'sent':'sending';
+}
+// How often the page asks: the server checks a waiting batch every 30 s, so the page needs no more; anything else every 3 s.
+export const pollMs=(phase:RunPhase|null)=>phase==='sent'?30000:3000;
 // Stale chapter keys to titles for the notice after a save ('overview' is the overview).
 export function staleTitles(doc:PubDoc,language:string,keys:string[],overview:string):string[]{
  return keys.map(k=>k==='overview'?overview:(doc.chapters.find(c=>c.id===k)?.title[language]||Object.values(doc.chapters.find(c=>c.id===k)?.title||{})[0]||k));
