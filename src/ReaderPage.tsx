@@ -7,7 +7,7 @@ import ReaderMarks from'./ReaderMarks';
 import{anchorForQuote,anchorFromRange,type Anchor}from'./anchor';
 import{newId,putMark,marksFor,updateMark}from'./marks';
 import type{Kept}from'./ChatPanel';
-import{sized,srcSet}from'./img';
+import{fitFigure,sized,srcSet}from'./img';
 import{Alert,Button,CircularProgress,Divider,Drawer,IconButton,LinearProgress,ListItemIcon,Menu,MenuItem,Popover,Switch,TextField,useMediaQuery}from'@mui/material';
 import{ChevronLeftRounded,ChevronRightRounded,CloseRounded,ArrowBackIosNewRounded,AutoAwesomeRounded,BookmarkBorderRounded,BookmarkRounded,ExpandMoreRounded,FormatListBulletedRounded,PlayArrowRounded,TextFieldsRounded,TuneRounded,EditOutlined,VisibilityOutlined,EditNoteRounded,MoreHorizRounded,GraphicEqRounded,WallpaperRounded,CenterFocusStrongRounded,DarkModeOutlined,LightModeOutlined,ContrastRounded,HeadphonesRounded,ScheduleRounded,AutoAwesomeRounded as SparkRounded}from'@mui/icons-material';
 import StudyTools from'./StudyTools';
@@ -96,7 +96,7 @@ export default function ReaderPage(p:Props){
  const paraPlay=(x:SummaryParagraph)=>!headed&&mins&&startAt.has(x)&&!x.image&&!x.table?<button className="para-play" aria-label={L('Listen from here')} title={L('Listen from here')} onClick={()=>p.onListen(chapter.id,startAt.get(x))}><PlayArrowRounded/></button>:null;
  const sectionPlay=(x:SummaryParagraph)=>mins&&startAt.has(x)?<button className="sec-play" aria-label={L('Listen from here')} title={L('Listen from here')} onClick={()=>p.onListen(chapter.id,startAt.get(x))}><PlayArrowRounded/></button>:null;
  function block(x:SummaryParagraph,i:number,c?:Chapter,caption?:ReactNode){
-  return x.image&&(pictures[x.image.path]||x.image.path.startsWith('/api/'))?<figure className="r2-fig" key={i}><button className="r2-zoom" aria-label={L('Enlarge')+': '+(x.image.alt||x.text)} onClick={()=>setZoom({src:pictures[x.image!.path]||x.image!.path,alt:x.image!.alt||x.text})}><img src={pictures[x.image.path]||sized(x.image.path,1280)} srcSet={pictures[x.image.path]?undefined:srcSet(x.image.path)} sizes="(max-width:800px) 100vw, 760px" alt={x.image.alt} loading="lazy"/></button><figcaption dir="auto">{caption??<Inline text={x.text}/>}</figcaption></figure>
+  return x.image&&(pictures[x.image.path]||x.image.path.startsWith('/api/'))?<figure className="r2-fig" key={i}><button className="r2-zoom" aria-label={L('Enlarge')+': '+(x.image.alt||x.text)} onClick={()=>setZoom({src:pictures[x.image!.path]||x.image!.path,alt:x.image!.alt||x.text})}><img src={pictures[x.image.path]||sized(x.image.path,1280)} srcSet={pictures[x.image.path]?undefined:srcSet(x.image.path)} sizes="(max-width:800px) 100vw, 560px" alt={x.image.alt} loading="lazy" onLoad={fitFigure}/></button><figcaption dir="auto">{caption??<Inline text={x.text}/>}</figcaption></figure>
    :x.quote?<blockquote className="r2-quote" key={i} dir="auto">{x.heading&&<h2>{x.heading}</h2>}<Inline text={x.text}/>{refs(x,c)}</blockquote>
    :x.table?<div className="r2-p r2-table" key={i}>{x.heading&&<h2 dir="auto">{x.heading}</h2>}<div className="r2-scroll"><table><thead><tr>{x.table[0].map((h,j)=><th key={j} dir="auto">{h}</th>)}</tr></thead><tbody>{x.table.slice(1).map((r,j)=><tr key={j}>{r.map((v,k)=><td key={k} dir="auto">{v}</td>)}</tr>)}</tbody></table></div></div>
    :<div className="r2-p" key={i}>{paraPlay(x)}{x.heading&&<h2 dir="auto">{x.heading}{sectionPlay(x)}</h2>}<p dir="auto"><Inline text={x.text}/>{refs(x,c)}</p></div>;
