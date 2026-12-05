@@ -36,8 +36,12 @@ export interface ReplacePlan{
  /** The index of the version that is changed, or "new" to add the summary as another version. */
  target:number|'new';
  overview:boolean;takeaways:boolean;guide:boolean;titles:boolean;
- /** For each chapter in the ZIP (by position), the id of the published chapter it replaces; "" leaves it out. */
+ /** For each chapter in the ZIP (by position), the id of the published chapter it replaces; "" leaves it out, or, when
+  * rebuilding, makes it a new chapter. */
  chapters:string[];
+ /** The book's chapters become the ZIP's, in its order: chapters the ZIP adds are created, and chapters it does not have
+  * are removed from the book and from every version. For a ZIP that corrects a wrong or incomplete one. */
+ rebuild:boolean;
 }
 const titleFor=(names:Record<string,string>,lang:string)=>names[lang]||names.en||Object.values(names)[0]||'';
 const asChapters=(doc:PubDoc,lang:string):Chapter[]=>doc.chapters.map(c=>({id:c.id,title:c.title.en||titleFor(c.title,lang),blocks:[]}));
@@ -47,17 +51,33 @@ export function matchChapters(doc:PubDoc,s:ZipSummary):string[]{
  const {mapped}=mapChapters(s.block.chapters,chapters,'smart',main);
  return s.block.chapters.map(p=>mapped.find(m=>m.parsed===p)?.chapterId||'');
 }
+// A ZIP with chapters the book does not have (22 where the book has 5) rebuilds the chapter list from the ZIP, titles too;
+// one that fits into the book's chapters only replaces their text.
 export function defaultPlan(doc:PubDoc,s:ZipSummary):ReplacePlan{
  const same=doc.versions.findIndex(v=>v.language===s.lang&&v.type===s.type),sameLang=doc.versions.findIndex(v=>v.language===s.lang);
- return{target:same>=0?same:sameLang>=0?sameLang:'new',overview:s.block.overview.length>0,takeaways:s.block.takeaways.length>0,guide:s.block.sections.length>0,titles:false,chapters:matchChapters(doc,s)};
+ const chapters=matchChapters(doc,s),rebuild=chapters.some(id=>!id);
+ return{target:same>=0?same:sameLang>=0?sameLang:'new',overview:s.block.overview.length>0,takeaways:s.block.takeaways.length>0,guide:s.block.sections.length>0,titles:rebuild,chapters,rebuild};
+}
+// The chapter each ZIP chapter goes into: when rebuilding, every ZIP chapter has one, a new id where it matches none.
+function targets(doc:PubDoc,s:ZipSummary,plan:ReplacePlan,stamp:string):string[]{
+ if(!plan.rebuild)return plan.chapters;
+ const seen=new Set<string>(),known=new Set(doc.chapters.map(c=>c.id));
+ return s.block.chapters.map((_,i)=>{const id=plan.chapters[i];if(id&&known.has(id)&&!seen.has(id)){seen.add(id);return id;}return 'n'+stamp+'-'+(i+1);});
+}
+/** The book's chapters a rebuild removes: those no ZIP chapter goes into. */
+export function rebuildRemoves(doc:PubDoc,s:ZipSummary,plan:ReplacePlan):PubChapter[]{
+ if(!plan.rebuild)return[];
+ const kept=new Set(targets(doc,s,plan,''));return doc.chapters.filter(c=>!kept.has(c.id));
 }
 
 export interface Replaced{doc:PubDoc;versionIndex:number;figures:{name:string;image:SummaryImage}[];lines:string[]}
 const noData:BookData={summaries:{},loaded:true,titles:{},versions:[]};
 // The published form of the ZIP's summary, with its chapters keyed to the published chapters it replaces.
 export function applyReplacement(doc:PubDoc,s:ZipSummary,images:SummaryImage[],sourcePath:string,plan:ReplacePlan,stamp=Date.now().toString(36)):Replaced{
- const chapters=asChapters(doc,s.lang);
- const mapped=s.block.chapters.flatMap((parsed,i)=>plan.chapters[i]?[{chapterId:plan.chapters[i],parsed}]:[]);
+ const ids=targets(doc,s,plan,stamp),known=new Set(doc.chapters.map(c=>c.id));
+ const added=s.block.chapters.flatMap((p,i)=>ids[i]&&!known.has(ids[i])?[{id:ids[i],title:p.original||p.title,blocks:[]}]:[]);
+ const chapters=[...asChapters(doc,s.lang),...added];
+ const mapped=s.block.chapters.flatMap((parsed,i)=>ids[i]?[{chapterId:ids[i],parsed}]:[]);
  const iv=buildVersion(s.block,mapped,s.lang,s.type,{sourcePath:s.sourcePath||sourcePath,images});
  const book={id:'replace',title:'',author:'',format:'SUMMARY',category:'book',chapters,warnings:[],addedAt:0,lastRead:0,chapterIndex:0,completed:[],color:0,hash:''} as Book;
  const include=new Set(mapped.map(m=>m.chapterId));
@@ -76,6 +96,13 @@ export function applyReplacement(doc:PubDoc,s:ZipSummary,images:SummaryImage[],s
   if(!out.title[s.lang]&&s.block.bookTitle)out.title[s.lang]=s.block.bookTitle;
  }else v=out.versions[plan.target];
  const lines:string[]=[],used=new Set<string>();
+ if(plan.rebuild){
+  const old=new Map(out.chapters.map(c=>[c.id,c])),made=new Map(built.chapters.map(c=>[c.id,c]));
+  const removed=out.chapters.filter(c=>!ids.includes(c.id));
+  out.chapters=s.block.chapters.map((p,i)=>old.get(ids[i])||{id:ids[i],title:{...(p.original&&s.lang!=='en'?{en:p.original}:{}),[s.lang]:p.title},group:made.get(ids[i])?.group||'main'});
+  for(const x of out.versions)for(const c of removed)delete x.chapters[c.id];
+  lines.push('Chapters: '+out.chapters.length+(added.length?', '+added.length+' new':'')+(removed.length?', '+removed.length+' removed':''));
+ }
  const note=(list:PubPara[]|undefined)=>{for(const p of list||[])if(p.image)used.add(p.image.name);};
  if(plan.overview&&nv.overview?.paragraphs.length){const paragraphs=renamed(nv.overview.paragraphs);note(paragraphs);v.overview={paragraphs,takeaways:v.overview?.takeaways||[]};lines.push('Overview: '+paragraphs.length+' paragraphs');}
  if(plan.takeaways&&nv.overview?.takeaways?.length){const takeaways=renamed(nv.overview.takeaways);v.overview={paragraphs:v.overview?.paragraphs||[],takeaways};lines.push('Key ideas: '+takeaways.length);}
@@ -83,9 +110,10 @@ export function applyReplacement(doc:PubDoc,s:ZipSummary,images:SummaryImage[],s
  for(const m of mapped){
   const next=nv.chapters[m.chapterId];if(!next)continue;
   const old=v.chapters[m.chapterId],paragraphs=renamed(next.paragraphs);note(paragraphs);
-  v.chapters[m.chapterId]={paragraphs,...(next.review?.length?{review:renamed(next.review)}:old?.review?.length?{review:old.review}:{})};
+  // A rebuilt chapter may hold another chapter's old text, so its old review is not kept.
+  v.chapters[m.chapterId]={paragraphs,...(next.review?.length?{review:renamed(next.review)}:old?.review?.length&&!plan.rebuild?{review:old.review}:{})};
   const at=out.chapters.find(c=>c.id===m.chapterId);
-  if(plan.titles&&at&&m.parsed.title)at.title={...at.title,[s.lang]:m.parsed.title};
+  if(plan.titles&&at&&m.parsed.title)at.title={...at.title,...(m.parsed.original&&s.lang!=='en'?{en:m.parsed.original}:{}),[s.lang]:m.parsed.title};
   lines.push((at?titleFor(at.title,s.lang):m.chapterId)+': '+paragraphs.length+' paragraphs');
  }
  const keep=figures.files.map(f=>({name:rename.get(f.name)!,image:f.image})).filter(f=>used.has(f.name));

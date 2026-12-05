@@ -1,7 +1,7 @@
 import assert from'node:assert/strict';
 import test from'node:test';
 import type{PubDoc}from'../src/types.ts';
-import{applyReplacement,defaultPlan,parseSummaries,publishProblems}from'../src/replace-import.ts';
+import{applyReplacement,defaultPlan,parseSummaries,publishProblems,rebuildRemoves}from'../src/replace-import.ts';
 
 const doc=():PubDoc=>({title:{fa:'کتاب آزمایشی',en:'A Test Book'},author:'A',originalLanguage:'en',
  chapters:[{id:'c1',title:{fa:'فصل نخست',en:'First chapter'},group:'main'},{id:'c2',title:{fa:'فصل دوم',en:'Second chapter'},group:'main'}],
@@ -41,4 +41,32 @@ test('a refusal-to-be is described before publishing, in plain words',()=>{
  d.versions[0].chapters.c2.paragraphs.length=237;d.versions[0].guide={type_label:'Guide',sections:[{kind:'appendix',title:'پیوست‌ها و تمرین‌های کاربردی',items:Array.from({length:226},(_,i)=>({text:'تمرین '+i}))}]};
  assert.deepEqual(publishProblems(d),[]);
  d.versions[0].chapters.c2.paragraphs.length=237;assert.deepEqual(publishProblems(d),[]);
+});
+
+const third='\n\n## فصل ۳: سوم\n\nعنوان اصلی: Third chapter\n\nخلاصهٔ فصل سه.';
+test('a ZIP with more chapters than the book rebuilds the chapter list, titles and all',()=>{
+ const s=parseSummaries([{name:'summary.md',markdown:md+third}])[0],plan=defaultPlan(doc(),s);
+ assert.equal(plan.rebuild,true);assert.equal(plan.titles,true);assert.deepEqual(plan.chapters,['c1','c2','']);
+ assert.deepEqual(rebuildRemoves(doc(),s,plan),[]);
+ const r=applyReplacement(doc(),s,[],'summary.md',plan,'t');
+ assert.deepEqual(r.doc.chapters.map(c=>c.id),['c1','c2','nt-3']);
+ assert.equal(r.doc.chapters[2].title.en,'Third chapter');assert.equal(r.doc.chapters[2].group,'main');
+ assert.match(r.doc.versions[0].chapters['nt-3'].paragraphs[0].text,/فصل سه/);
+ assert.equal(r.doc.versions[0].chapters.c1.review,undefined); // the old review belonged to the old text
+ assert.ok(r.lines.includes('Chapters: 3, 1 new'));
+});
+test('a rebuild removes the chapters the ZIP does not have, from every version',()=>{
+ const s=parseSummaries([{name:'summary.md',markdown:md+third}])[0],d=doc();
+ d.versions.push({language:'en',type:'detailed',label:'Detailed',chapters:{c1:{paragraphs:[{text:'one'}]},c2:{paragraphs:[{text:'two'}]}}} as PubDoc['versions'][number]);
+ const plan={...defaultPlan(d,s),chapters:['c1','','']};
+ assert.deepEqual(rebuildRemoves(d,s,plan).map(c=>c.id),['c2']);
+ const r=applyReplacement(d,s,[],'summary.md',plan,'t');
+ assert.deepEqual(r.doc.chapters.map(c=>c.id),['c1','nt-2','nt-3']);
+ assert.equal(r.doc.versions[1].chapters.c2,undefined);assert.equal(r.doc.versions[1].chapters.c1.paragraphs[0].text,'one');
+ assert.ok(r.lines.includes('Chapters: 3, 2 new, 1 removed'));
+});
+test('a ZIP that fits the book only replaces text; the chapter list stays',()=>{
+ const plan=defaultPlan(doc(),summary());assert.equal(plan.rebuild,false);
+ const r=applyReplacement(doc(),summary(),[],'summary.md',plan);
+ assert.deepEqual(r.doc.chapters,doc().chapters);
 });

@@ -3,7 +3,7 @@ import{Alert,Button,ButtonBase,Checkbox,Dialog,DialogActions,DialogContent,Dialo
 import{CloseRounded,FolderZipOutlined}from'@mui/icons-material';
 import type{PubDoc}from'./types';
 import{persianImportIssue}from'./persian-import';
-import{applyReplacement,defaultPlan,readZip,type Replaced,type ReplacePlan,type ZipContents}from'./replace-import';
+import{applyReplacement,defaultPlan,readZip,rebuildRemoves,type Replaced,type ReplacePlan,type ZipContents}from'./replace-import';
 
 const titleFor=(names:Record<string,string>,lang:string)=>names[lang]||names.en||Object.values(names)[0]||'';
 // Put the summaries of a new ZIP into the book being edited: the person chooses the version and ticks what is replaced.
@@ -21,7 +21,8 @@ export default function ReplaceDialog({doc,onClose,onApply}:{doc:PubDoc;onClose:
  function choose(i:number){if(!zip)return;setWhich(i);setPlan(defaultPlan(doc,zip.summaries[i]));}
  const set=(patch:Partial<ReplacePlan>)=>setPlan(p=>p&&{...p,...patch});
  const chapters=summary?.block.chapters||[];
- const ticked=plan?plan.chapters.filter(Boolean).length+[plan.overview,plan.takeaways,plan.guide].filter(Boolean).length:0;
+ const removes=summary&&plan?rebuildRemoves(doc,summary,plan):[];
+ const ticked=plan?(plan.rebuild?chapters.length:plan.chapters.filter(Boolean).length)+[plan.overview,plan.takeaways,plan.guide].filter(Boolean).length:0;
  function apply(){
   if(!zip||!summary||!plan)return;
   setError('');
@@ -50,16 +51,18 @@ export default function ReplaceDialog({doc,onClose,onApply}:{doc:PubDoc;onClose:
      <FormControlLabel control={<Checkbox size="small" checked={plan.titles} onChange={e=>set({titles:e.target.checked})}/>} label="Also use the chapter titles from the ZIP"/>
     </div>
     <div className="editor-section-head" style={{marginTop:16}}><strong>Chapters</strong>
-     <span><Button size="small" onClick={()=>set({chapters:defaultPlan(doc,summary).chapters})}>Match all</Button><Button size="small" onClick={()=>set({chapters:chapters.map(()=>'')})}>None</Button></span></div>
+     <span><Button size="small" onClick={()=>set({chapters:defaultPlan(doc,summary).chapters})}>Match all</Button>{!plan.rebuild&&<Button size="small" onClick={()=>set({chapters:chapters.map(()=>'')})}>None</Button>}</span></div>
+    <FormControlLabel control={<Checkbox size="small" checked={plan.rebuild} onChange={e=>set({rebuild:e.target.checked,titles:e.target.checked||plan.titles})}/>} label={'Use the ZIP’s chapter list: the book gets its '+chapters.length+' chapters, in its order'}/>
+    {plan.rebuild&&<Alert severity={removes.length?'warning':'info'} sx={{my:1}}>{chapters.length-plan.chapters.filter(Boolean).length>0?(chapters.length-plan.chapters.filter(Boolean).length)+' new chapters are added. ':''}{removes.length?removes.length+' of the book’s chapters are not in the ZIP and are removed, with their text in every version: '+removes.map(c=>titleFor(c.title,summary.lang)).slice(0,4).join('، ')+(removes.length>4?'…':'')+'. ':''}After saving, remake the audio so it covers every chapter.</Alert>}
     {chapters.map((c,i)=><div key={i} className="zip-found" style={{display:'flex',gap:12,alignItems:'center',margin:'6px 0'}}>
-     <Checkbox size="small" checked={!!plan.chapters[i]} onChange={e=>set({chapters:plan.chapters.map((id,j)=>j===i?(e.target.checked?(defaultPlan(doc,summary).chapters[i]||doc.chapters[Math.min(i,doc.chapters.length-1)].id):''):id)})} slotProps={{input:{'aria-label':'Replace a chapter with '+c.title}}}/>
+     <Checkbox size="small" disabled={plan.rebuild} checked={plan.rebuild||!!plan.chapters[i]} onChange={e=>set({chapters:plan.chapters.map((id,j)=>j===i?(e.target.checked?(defaultPlan(doc,summary).chapters[i]||doc.chapters[Math.min(i,doc.chapters.length-1)].id):''):id)})} slotProps={{input:{'aria-label':'Replace a chapter with '+c.title}}}/>
      <span style={{flex:1,minWidth:0}} dir="auto"><strong>{c.title}</strong><small dir="ltr" style={{display:'block',textAlign:'start'}}>{c.paragraphs.length} paragraphs{c.original?' · '+c.original:''}</small></span>
-     <TextField select size="small" label="Replaces" value={plan.chapters[i]||''} onChange={e=>set({chapters:plan.chapters.map((id,j)=>j===i?e.target.value:id)})} sx={{minWidth:230}}>
-      <MenuItem value="">Leave it out</MenuItem>
+     <TextField select size="small" label={plan.rebuild?'Goes into':'Replaces'} value={plan.chapters[i]||''} onChange={e=>set({chapters:plan.chapters.map((id,j)=>j===i?e.target.value:id)})} sx={{minWidth:230}}>
+      <MenuItem value="">{plan.rebuild?'A new chapter':'Leave it out'}</MenuItem>
       {doc.chapters.map((x,k)=><MenuItem key={x.id} value={x.id}>{k+1}. {titleFor(x.title,summary.lang)}</MenuItem>)}
      </TextField>
     </div>)}
-    <p className="settings-help">The chapters you do not tick keep what the book has now. The changes go into the draft; you check them and press “Save changes”.</p>
+    <p className="settings-help">{plan.rebuild?'Every chapter of the ZIP goes into the book.':'The chapters you do not tick keep what the book has now.'} The changes go into the draft; you check them and press “Save changes”.</p>
    </>:null}
    {error&&<Alert severity="error" sx={{mt:2}}>{error}</Alert>}
   </DialogContent>
