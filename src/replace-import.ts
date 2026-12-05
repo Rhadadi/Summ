@@ -93,7 +93,8 @@ export function applyReplacement(doc:PubDoc,s:ZipSummary,images:SummaryImage[],s
 }
 
 // What the server accepts, in the terms a person can act on: checked before publishing, so a refusal never reads "422".
-export const LIMITS={chapterParagraphs:400,chapterReview:200,overview:200,takeaways:30,guideSections:20,guideItems:200,text:12000};
+// Keep equal to server/library.py (Section, Guide, Overview, ChapterText, Para).
+export const LIMITS={chapterParagraphs:2000,chapterReview:1000,overview:1000,takeaways:100,guideSections:60,guideItems:2000,text:12000};
 export function publishProblems(doc:PubDoc):string[]{
  const out:string[]=[];
  const chapterName=(id:string,lang:string)=>{const i=doc.chapters.findIndex(c=>c.id===id);return i<0?id:(i+1)+'. '+titleFor((doc.chapters[i] as PubChapter).title,lang);};

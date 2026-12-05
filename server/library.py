@@ -32,11 +32,13 @@ class Para(Strict):
         if self.table and any(len(r)>20 or any(len(c)>500 for c in r) for r in self.table):raise ValueError('Table too large.')
         return self
 class Section(Strict):
-    kind:str=Field(max_length=40);title:str=Field(min_length=1,max_length=200);items:list[Para]=Field(max_length=200)
-class Guide(Strict):type_label:str=Field(max_length=80);sections:list[Section]=Field(max_length=20)
-# A long chapter of a scholarly book can run to a few hundred short paragraphs (headings, quotations, verses); the whole document is still capped by MAX_DOC.
-class Overview(Strict):paragraphs:list[Para]=Field(max_length=200);takeaways:list[Para]=Field(default=[],max_length=30)
-class ChapterText(Strict):paragraphs:list[Para]=Field(max_length=400);review:list[Para]=Field(default=[],max_length=200)
+    kind:str=Field(max_length=40);title:str=Field(min_length=1,max_length=200);items:list[Para]=Field(max_length=2000)
+class Guide(Strict):type_label:str=Field(max_length=80);sections:list[Section]=Field(max_length=60)
+# Counts are generous on purpose: a scholarly chapter or a guide's appendix of exercises can run to hundreds of short
+# paragraphs (headings, quotations, verses, steps), and 200 once refused a real 226-paragraph appendix. What protects the
+# server is the size of the whole document, capped by MAX_DOC; these only stop a runaway list. Keep src/replace-import.ts LIMITS equal.
+class Overview(Strict):paragraphs:list[Para]=Field(max_length=1000);takeaways:list[Para]=Field(default=[],max_length=100)
+class ChapterText(Strict):paragraphs:list[Para]=Field(max_length=2000);review:list[Para]=Field(default=[],max_length=1000)
 class Version(Strict):
     language:Language;type:str=Field(pattern=r'^[a-z][a-z0-9_-]{1,39}$');label:str=Field(min_length=1,max_length=80)
     model:str=Field(default='',max_length=100);createdAt:float=0

@@ -30,10 +30,13 @@ class LongChapterTests(RolesTest):
         long=doc();long['versions'][0]['chapters']['c1']['paragraphs']=[para('Paragraph %d.'%i) for i in range(237)]
         self.assertEqual(c.post('/api/library',json={'doc':long,'visibility':'public'}).status_code,200)
         # a refusal is one sentence that names where and why, not just "Request failed (422)"
-        long['versions'][0]['chapters']['c1']['paragraphs']=[para('P%d.'%i) for i in range(401)]
+        # a guide's appendix of 226 exercises (refused at 200 until 2026-12-05) publishes
+        guided=doc();guided['versions'][0]['guide']={'type_label':'Guide','sections':[{'kind':'appendix','title':'Exercises','items':[para('Step %d.'%i) for i in range(226)]}]}
+        self.assertEqual(c.post('/api/library',json={'doc':guided,'visibility':'public'}).status_code,200)
+        long['versions'][0]['chapters']['c1']['paragraphs']=[para('P%d.'%i) for i in range(2001)]
         r=c.post('/api/library',json={'doc':long,'visibility':'public'})
         self.assertEqual(r.status_code,422);self.assertIsInstance(r.json()['detail'],str)
-        self.assertIn('paragraphs',r.json()['detail']);self.assertIn('400',r.json()['detail'])
+        self.assertIn('paragraphs',r.json()['detail']);self.assertIn('2000',r.json()['detail'])
 class AccessTests(RolesTest):
     def test_owner_is_the_google_verified_email_only(self):
         c,_=self.owner();self.assertEqual(c.get('/api/me').json()['role'],'owner')

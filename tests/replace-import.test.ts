@@ -34,8 +34,11 @@ test('the summary can be added as another version instead of replacing one',()=>
  assert.match(r.doc.versions[0].chapters.c1.paragraphs[0].text,/قدیمی/);
 });
 test('a refusal-to-be is described before publishing, in plain words',()=>{
- const d=doc();d.versions[0].chapters.c2.paragraphs=Array.from({length:401},(_,i)=>({text:'بند '+i}));
+ const d=doc();d.versions[0].chapters.c2.paragraphs=Array.from({length:2001},(_,i)=>({text:'بند '+i}));
  const problems=publishProblems(d);
- assert.equal(problems.length,1);assert.match(problems[0],/chapter 2\. فصل دوم has 401 paragraphs; at most 400/);
+ assert.equal(problems.length,1);assert.match(problems[0],/chapter 2\. فصل دوم has 2001 paragraphs; at most 2000/);
+ // A guide's appendix of 226 exercises was once refused at 200; it passes now.
+ d.versions[0].chapters.c2.paragraphs.length=237;d.versions[0].guide={type_label:'Guide',sections:[{kind:'appendix',title:'پیوست‌ها و تمرین‌های کاربردی',items:Array.from({length:226},(_,i)=>({text:'تمرین '+i}))}]};
+ assert.deepEqual(publishProblems(d),[]);
  d.versions[0].chapters.c2.paragraphs.length=237;assert.deepEqual(publishProblems(d),[]);
 });
