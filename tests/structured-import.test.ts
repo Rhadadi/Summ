@@ -135,3 +135,15 @@ test('an unnumbered introduction with its original title is a chapter, in its pl
  assert.deepEqual(b.chapters[0].range,[1,2]);
  assert.deepEqual(b.sections.map(s=>s.title),['چند واژهٔ مهم']);
 });
+
+test('a bar after the chapter number is not part of the title',()=>{
+ const b=parseBlock('# کتاب\n\n## فصل ۱ | از کجا شروع می‌شود؟ (ص ۱–۱۵)\n\nمتن یک.\n\n## فصل دوم | درمان خوب\n\nمتن دو.',null,'fa');
+ assert.deepEqual(b.chapters.map(c=>[c.n,c.title.replace(/\s*\(.*\)$/,'')]),[[1,'از کجا شروع می‌شود؟'],[null,'درمان خوب']]);
+});
+
+test('text right under the book title is the overview when there is no overview heading',()=>{
+ const b=parseBlock('# کتاب\n\nمقدمه‌ای دربارهٔ کتاب.\n\nبند دوم.\n\n## فصل ۱: یک\n\nمتن.',null,'fa');
+ assert.deepEqual(b.overview.map(p=>p.text),['مقدمه‌ای دربارهٔ کتاب.','بند دوم.']);
+ const c=parseBlock('# کتاب\n\nخط زیر عنوان.\n\n## نمای کلی\n\nنمای کلی واقعی.\n\n## فصل ۱: یک\n\nمتن.',null,'fa');
+ assert.deepEqual(c.overview.map(p=>p.text),['نمای کلی واقعی.']);
+});

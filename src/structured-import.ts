@@ -69,8 +69,8 @@ export function splitBlocks(markdown:string):{type:string|null;language:string|n
  blocks.push(cur);
  return blocks.map(b=>({type:b.type,language:b.language,text:b.lines.join('\n').trim()})).filter(b=>b.text);
 }
-const numbered=/^(?:(?:chapter|section|part|فصل|بخش)\s*)?([\d۰-۹٠-٩]+)\s*[.،:–—)-]*\s*/iu;
-const worded=/^(?:chapter|section|part|فصل|بخش)\s+[^\s:.–—-]+\s*[.،:–—)-]*\s*/iu;
+const numbered=/^(?:(?:chapter|section|part|فصل|بخش)\s*)?([\d۰-۹٠-٩]+)\s*[.،:؛|｜–—)-]*\s*/iu;
+const worded=/^(?:chapter|section|part|فصل|بخش)\s+[^\s:.|｜–—-]+\s*[.،:؛|｜–—)-]*\s*/iu;
 export function parseBlock(text:string,type:string|null=null,fallbackLanguage='en'):ParsedBlock{
  const raw=text.replace(/\r\n?/g,'\n').split('\n');
  const heads:{index:number;level:number;title:string}[]=[];let fence=false;
@@ -85,7 +85,7 @@ export function parseBlock(text:string,type:string|null=null,fallbackLanguage='e
   const h=heads[i];if(h.index<used)continue;
   if(chapterAt.has(i)){
    const n=latinDigits(h.title).match(numbered);
-   const title=h.title.replace(/^(?:(?:chapter|section|part|فصل|بخش)\s*)?[\d۰-۹٠-٩]+\s*[.،:–—)-]*\s*/iu,'').replace(worded,'').trim()||h.title;
+   const title=h.title.replace(/^(?:(?:chapter|section|part|فصل|بخش)\s*)?[\d۰-۹٠-٩]+\s*[.،:؛|｜–—)-]*\s*/iu,'').replace(worded,'').trim()||h.title;
    const head=splitHeading(title);
    const body_=paragraphs(body(i,false));
    const orig=body_[0]&&!body_[0].heading&&body_[0].text.match(/^(?:original title|عنوان اصلی)\s*[:：]\s*(.+)$/i);
@@ -93,7 +93,8 @@ export function parseBlock(text:string,type:string|null=null,fallbackLanguage='e
    const original=orig?orig[1].trim():head.original;
    block.chapters.push({n:n?+n[1]:null,title:head.title||title,paragraphs:body_,...(head.range?{range:head.range}:{}),...(original?{original}:{})});used=endOf(i,false);continue;
   }
-  if(i===0&&h.level===1&&heads.length>1&&heads[1].level>1&&heads.filter(x=>x.level===1).length===1){block.bookTitle=h.title.replace(/^(?:summary|study guide|خلاصه(?:ٔ)?)\s*[:：—–-]\s*/i,'');continue;}
+  // The text right under the book's title (a byline, how to read, an opening story) is kept like the text before any heading.
+  if(i===0&&h.level===1&&heads.length>1&&heads[1].level>1&&heads.filter(x=>x.level===1).length===1){block.bookTitle=h.title.replace(/^(?:summary|study guide|خلاصه(?:ٔ)?)\s*[:：—–-]\s*/i,'');lead.push(...paragraphs(raw.slice(h.index+1,heads[1].index)));continue;}
   // "Chapter-by-chapter summary" only groups the chapters beneath it.
   if(chapterAt.has(i+1)&&heads[i+1].level>h.level)continue;
   // An unnumbered heading at the chapters' level that names the book's own title ("Introduction", "مقدمه") is a chapter too.
