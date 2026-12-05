@@ -6,7 +6,7 @@ from urllib.parse import quote,urlsplit
 import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel,ConfigDict,Field,field_validator
-from . import reception
+from . import gemini_errors,reception
 
 class Strict(BaseModel):model_config=ConfigDict(extra='forbid')
 def _https(url:str|None)->str|None:
@@ -160,9 +160,10 @@ async def _ask(prompt:str,creds:tuple[str,str],gemini:str,search:bool=False,toke
     payload={'contents':[{'role':'user','parts':[{'text':prompt}]}],'generationConfig':{'maxOutputTokens':tokens,**({} if search else {'responseMimeType':'application/json'})},**({'tools':[{'google_search':{}}]} if search else {})}
     async with httpx.AsyncClient(timeout=240) as client:
         response=await client.post(gemini+model+':generateContent',headers={'x-goog-api-key':key},json=payload)
-    if response.status_code==429:raise HTTPException(429,'Your Gemini quota is exhausted or the model is busy.')
-    if response.status_code in (400,401,403,404):raise HTTPException(502,'Google rejected the request. Check your API key and model in Account (the model must support Google Search).')
-    response.raise_for_status();candidate=response.json()['candidates'][0]
+    if not response.is_success:
+        status,message=gemini_errors.explain(response.status_code,response.content,model)
+        raise HTTPException(status,message+(' The model must also support Google Search.' if search and response.status_code==400 else ''))
+    candidate=response.json()['candidates'][0]
     text=''.join(p.get('text','') for p in candidate['content']['parts'] if not p.get('thought'))
     chunks=[c['web'] for c in (candidate.get('groundingMetadata') or {}).get('groundingChunks',[]) if c.get('web')]
     # Search results name their site by domain, for example "goodreads.com".

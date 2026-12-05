@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse,JSONResponse,Response,StreamingRespon
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel,ConfigDict,Field
-from . import accounts,artwork,companion,marks,audio,drafts,home,images,mailer,mailing,related,reception,reviews,bookinfo,google_batch,google_books,google_identity,library,pdf,pronounce
+from . import accounts,artwork,companion,marks,audio,drafts,gemini_errors,home,images,mailer,mailing,related,reception,reviews,bookinfo,google_batch,google_books,google_identity,library,pdf,pronounce
 MAX_SOURCE=240_000
 MAX_FETCH=6*1024*1024
 GEMINI='https://generativelanguage.googleapis.com/v1beta/models/'
@@ -258,20 +258,23 @@ async def model_json(prompt:str,creds:tuple[str,str],usage:dict|None=None,system
     try:
         async with httpx.AsyncClient(timeout=300) as client:
             response=await client.post(GEMINI+model+':generateContent',headers={'x-goog-api-key':key},json=payload)
-        if response.status_code==429:raise HTTPException(429,'Your Gemini quota is exhausted or the model is busy. Check your Google AI Studio plan.')
-        if response.status_code in (400,401,403,404):raise HTTPException(502,'Google rejected the request. Check your API key and model in Account.')
-        response.raise_for_status();data=response.json();candidate=data['candidates'][0]
+        if not response.is_success:raise HTTPException(*gemini_errors.explain(response.status_code,response.content,model))
+        data=response.json()
+        if not data.get('candidates'):raise HTTPException(502,'Google returned no answer'+(' (blocked: '+str(data['promptFeedback'].get('blockReason'))+')' if isinstance(data.get('promptFeedback'),dict) and data['promptFeedback'].get('blockReason') else '')+'. Try again.')
+        candidate=data['candidates'][0]
         if usage is not None:
             meta=data.get('usageMetadata') or {}
             usage['input']=usage.get('input',0)+int(meta.get('promptTokenCount') or 0)
             usage['output']=usage.get('output',0)+int(meta.get('candidatesTokenCount') or 0)+int(meta.get('thoughtsTokenCount') or 0)
-        if candidate.get('finishReason') not in (None,'STOP'):raise ValueError()
+        if candidate.get('finishReason') not in (None,'STOP'):raise HTTPException(502,gemini_errors.stopped(candidate.get('finishReason'))+' Nothing was saved.')
         result=json.loads(''.join(p.get('text','') for p in candidate['content']['parts'] if not p.get('thought')))
         if not isinstance(result,dict):raise ValueError()
         return result
     except HTTPException:raise
-    except (httpx.HTTPError,ValueError,KeyError,IndexError,TypeError):
-        raise HTTPException(502,'The AI response was incomplete or unreadable. No unverified output was saved.') from None
+    except httpx.TimeoutException:raise HTTPException(504,'Google did not answer in time. Try again in a moment.') from None
+    except httpx.HTTPError:raise HTTPException(502,'Google could not be reached. Check the server’s internet connection and try again.') from None
+    except (ValueError,KeyError,IndexError,TypeError):
+        raise HTTPException(502,'The AI returned an answer the app could not read. Try again; nothing was saved.') from None
 def valid_paragraphs(value:object,blocks:list[SourceBlock],*,allow_empty:bool=False)->list[dict]:
     known={b.id:b.text for b in blocks}
     if not isinstance(value,list) or len(value)>100 or (not value and not allow_empty):raise HTTPException(502,'No usable reading content was returned. Please retry.')

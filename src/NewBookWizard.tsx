@@ -232,7 +232,7 @@ export default function NewBookWizard({hasKey,audio,initial=null,initialCover=nu
  const status=(id:TaskId,label:string,run?:()=>void)=>{const t=tasks[id];if(t.state==='idle'||t.state==='running'||(t.state==='off'&&!t.message))return null;return <div className={'nb-task nb-'+t.state} role={t.state==='failed'?'alert':undefined}>
   <span className="nb-task-copy"><strong>{label}</strong>{t.message?' · '+t.message:''}</span>
   {t.state==='failed'&&/Gemini key|Sign in/.test(t.message||'')&&<Button size="small" onClick={onAccount}>Account</Button>}
-  {run&&(t.state==='failed'||t.state==='done'||t.state==='off')&&<Button size="small" onClick={run} disabled={!hasKey&&id!=='details'}>{t.state==='done'?'Again':'Try'}</Button>}</div>;};
+  {run&&(t.state==='failed'||t.state==='done'||t.state==='off')&&<Button size="small" onClick={run} disabled={!hasKey&&id!=='details'}>{t.state==='done'?'Redo':'Try again'}</Button>}</div>;};
  const ov=p.overviews[0]||source?.versions[0]?.report.overview?.paragraphs.map(x=>({text:x.text}))||[];
  const setOv=(next:PubPara[])=>set({overviews:{...p.overviews,0:next}});
  const dir=lang==='fa'||lang==='ar'?'rtl':'ltr';
@@ -242,7 +242,7 @@ export default function NewBookWizard({hasKey,audio,initial=null,initialCover=nu
  const activity=reading?'Reading the summary file…':publishing?'Publishing the book…':activeTasks.length?'Looking up '+activeTasks.map(id=>taskNames[id]).join(', ')+'…':'';
 
  return <Dialog open onClose={close} fullScreen={phone} fullWidth maxWidth="md" scroll="paper" aria-labelledby="nb-title">
-  <DialogTitle id="nb-title" className="dialog-heading nb-dialog-title"><span>{done?'Published':'Add a book'}{p.title&&<> · <em dir="auto">{p.title.split(':')[0]}</em></>}</span>{draftStatus&&<small className="nb-save-state">{draftStatus}</small>}<IconButton aria-label="Close" disabled={busyClose} onClick={close}><CloseRounded/></IconButton></DialogTitle>
+  <DialogTitle id="nb-title" className="dialog-heading nb-dialog-title"><span className="nb-title-line"><span>{done?'Published':'Add a book'}{p.title&&' ·'}</span>{p.title&&<em dir="auto">{p.title.split(':')[0]}</em>}</span>{draftStatus&&<small className="nb-save-state">{draftStatus}</small>}<IconButton aria-label="Close" disabled={busyClose} onClick={close}><CloseRounded/></IconButton></DialogTitle>
   <DialogContent className="wizard nb">
    <nav className="nb-step-nav" aria-label="Add a book steps"><ol>{STEPS.map((label,i)=><li key={label}><button type="button" aria-current={i===step?'step':undefined} disabled={publishing||!!done||i>step} onClick={()=>setStep(i)}>{label}</button></li>)}</ol></nav>
    <div className="nb-step-heading"><span>Step {step+1} of {STEPS.length}</span><h2 ref={stepHeading} tabIndex={-1}>{STEPS[step]}</h2></div>

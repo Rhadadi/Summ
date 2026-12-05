@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64,io,json,re,wave
 from pathlib import Path
 import httpx,lameenc
+from . import gemini_errors
 
 BASE='https://generativelanguage.googleapis.com'
 MODELS={'gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts'}
@@ -33,6 +34,7 @@ def _check(response:httpx.Response,what:str='Google Batch TTS'):
     if response.is_success:return response
     try:message=response.json().get('error',{}).get('message','')
     except (ValueError,AttributeError):message=''
+    if response.status_code==402:raise OverflowError(gemini_errors.explain(402,response.content)[1])
     if response.status_code in (401,403):raise PermissionError('Google rejected this API key or '+what+' is not enabled for its paid project.')
     if response.status_code==429:raise OverflowError(what+' quota is exhausted. Check your AI Studio rate limits.')
     error=what+' returned HTTP '+str(response.status_code)+((': '+message[:180]) if message else '.')

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json,os,re,time
 from pathlib import Path
 import httpx
-from . import accounts,library
+from . import accounts,gemini_errors,library
 
 API='https://commons.wikimedia.org/w/api.php'
 HEADERS={'User-Agent':'OsarehReader/0.4 (https://osareh.duckdns.org; book summaries) httpx'}
@@ -114,8 +114,7 @@ async def ideas(title:str,author:str,about:str,themes:list[str],language:str,cre
     payload={'contents':[{'role':'user','parts':[{'text':prompt}]}],'generationConfig':{'responseMimeType':'application/json','maxOutputTokens':4096}}
     async with httpx.AsyncClient(timeout=90) as client:
         r=await client.post(gemini+model+':generateContent',headers={'x-goog-api-key':key},json=payload)
-    if r.status_code==429:raise accounts.AccountError(429,'Your Gemini quota is exhausted or the model is busy.')
-    if r.status_code>=400:raise accounts.AccountError(502,'Google rejected the request. Check your API key and model in Account.')
+    if not r.is_success:raise accounts.AccountError(*gemini_errors.explain(r.status_code,r.content,model))
     try:
         data=json.loads(''.join(p.get('text','') for p in r.json()['candidates'][0]['content']['parts'] if not p.get('thought')))
         raw=[i for i in data.get('ideas',[]) if isinstance(i,dict) and i.get('title')][:8]
