@@ -6,7 +6,7 @@ import{authorFor}from'./persian-display';
 import{chapterTitle,mainChapters}from'./bookData';
 import{sized}from'./img';
 import{bookCategories,categoryById,categoryName}from'./categories';
-import type{HomeConfig,PubBook,PubDoc,RelatedBook,Review,Settings}from'./types';
+import type{HomeConfig,NarrationStatus,PubBook,PubDoc,PubVersion,RelatedBook,Review,Settings}from'./types';
 import{bookBackdrop,homeBooks}from'./bookBackdrop';
 import{ApiError,libraryBook,libraryReception,libraryRelated,narrationStatus,publishBook,setFrame}from'./api';
 import{adaptPublished,pickVersion,readPosition,savePosition,versionKey}from'./published';
@@ -18,7 +18,8 @@ import{chapterHint,editorRoute}from'./view-switch.ts';
 import{DownloadForOfflineRounded,EditOutlined,FileDownloadOutlined,GraphicEqRounded,OfflinePinRounded,Telegram,VisibilityOutlined,WallpaperRounded}from'@mui/icons-material';
 import{telegramShareLink}from'./telegram';
 import{staleTitles,type AudioEnv}from'./audio-form.ts';
-import type{PlayerApi}from'./Player';
+import type{PlayerApi,Track}from'./Player';
+import{shownChapter,type Shown}from'./follow.ts';
 import{persianReception}from'./persian-reception';
 import{applyDraft,diffCount,dropEmpty,loadDraft,overlaps,readScope,scopeName,storeDraft,type Draft}from'./inline-draft.ts';
 import{editorProblems,publishProblems}from'./replace-import.ts';
@@ -38,6 +39,18 @@ interface Props{listenOnOpen?:boolean;slug:string;mode:'detail'|'read';section:s
  // After an inline save: the app refreshes its book lists.
  onSaved?:()=>void}
 const noop=()=>{};
+// The published audio as player tracks, each with its length and its chapter's text, so the player can show what is being
+// read. The text comes from the version the audio was made from, read as the server narrates it (title, then paragraphs).
+function audioTracks(pub:PubBook&{doc:PubDoc},version:PubVersion,status:NarrationStatus):Track[]{
+ const lang=version.language,v=pub.doc.versions.find(x=>x.language===lang&&x.type===status.type)||version;
+ const shownFor=(id:string|null):Shown|undefined=>{
+  if(!id){const o=v.overview?.paragraphs;return o?.length?shownChapter(tr(lang,'Overview'),o,false):undefined;}
+  const c=pub.doc.chapters.find(x=>x.id===id),body=v.chapters[id];
+  return c&&body?shownChapter(c.title[lang]||Object.values(c.title)[0]||'',body.paragraphs):undefined;
+ };
+ const seen=new Map<string,Shown|undefined>();
+ return status.tracks.map(t=>{const k=t.chapterId??'';if(!seen.has(k))seen.set(k,shownFor(t.chapterId));return{title:t.title,text:'',chapterId:t.chapterId,url:t.url+'?v='+pub.updated,seconds:t.seconds??null,shown:seen.get(k)};});
+}
 export default function PublishedBook({listenOnOpen=false,slug,mode,section,settings,player,navigate,toast,onPreferences,published,home,owner,onSaved}:Props){
  const L=(t:string)=>tr(settings.uiLanguage||'fa',t);
  const[pub,setPub]=useState<(PubBook&{doc:PubDoc})|null>(null),[error,setError]=useState(''),[chosen,setChosen]=useState(''),[position,setPosition]=useState({index:0,completed:[] as string[],lastRead:0});
@@ -129,7 +142,7 @@ export default function PublishedBook({listenOnOpen=false,slug,mode,section,sett
   if(!listenOnOpen){autoStarted.current='';return;}
   if(!pub||!version||!adapted||!audioStatus||autoStarted.current===pub.id)return;
   autoStarted.current=pub.id;
-  if(audioStatus.status==='ready'&&audioStatus.tracks.length)void player.load({id:'pub:'+pub.id,title:adapted.book.title},audioStatus.tracks.map(t=>({title:t.title,text:'',chapterId:t.chapterId,url:t.url+'?v='+pub.updated})),version.language,'offline');
+  if(audioStatus.status==='ready'&&audioStatus.tracks.length)void player.load({id:'pub:'+pub.id,title:adapted.book.title},audioTracks(pub,version,audioStatus),version.language,'offline');
   // No audio: stay on the book page without a word; Listen is not offered there either.
  },[listenOnOpen,pub,version,adapted,audioStatus]);
  if(error)return <div className="empty-state"><h2>{L('This book isn’t available.')}</h2><p>{error}</p><Button onClick={()=>navigate('/library')}>{L('Back to the library')}</Button></div>;
@@ -152,7 +165,7 @@ export default function PublishedBook({listenOnOpen=false,slug,mode,section,sett
   try{
    const status=audioStatus?.status==='ready'?audioStatus:await narrationStatus(pub!.id,version!.language);
    if(status.status!=='ready'||!status.tracks.length){toast(L(status.status==='running'?'The narration is still being prepared. Try again in a few minutes.':'There is no narration for this book yet.'));return;}
-   const tracks=status.tracks.map(t=>({title:t.title,text:'',chapterId:t.chapterId,url:t.url+'?v='+pub!.updated}));
+   const tracks=audioTracks(pub!,version!,status);
    const seek=at!==undefined&&chapterId?seekIn(status.tracks,chapterId,at):null;
    void player.load({id:'pub:'+pub!.id,title:book.title},tracks,version!.language,'offline',chapterId,false,seek);
   }catch(e){toast((e as Error).message);}

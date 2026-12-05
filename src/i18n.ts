@@ -119,7 +119,7 @@ const fa:Record<string,string>={
 'Play':'پخش',
 'Pause':'توقف',
 'Playback speed':'سرعت پخش',
-'Close player':'بستن پخش\u200cکننده',
+'Close player':'بستن پخش\u200cکننده','Show the text':'نمایش متن','Hide the text':'پنهان کردن متن',
 'Offline voice':'صدای مصنوعی',
 'Playlist':'فهرست پخش',
 'Resume listening':'ادامهٔ شنیدن',

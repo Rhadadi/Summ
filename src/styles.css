@@ -1109,3 +1109,15 @@ button.rel-book{border:0;background:none;padding:0;text-align:start;color:inheri
 .about-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px 22px;margin-top:30px}
 .about-go{display:inline-flex;align-items:center;gap:8px;padding:11px 22px;border:0;border-radius:999px;background:var(--brand);color:#fff;font:600 15px "Vazirmatn Variable",sans-serif;cursor:pointer}.about-go:hover{filter:brightness(1.08)}
 @media(max-width:600px){.about-page{padding:26px 16px 60px}.about-head h1{font-size:25px}.about-head p{font-size:16px}.about-part{padding:14px 15px;gap:12px}}
+
+/* The text being read, above the player's controls (Player.tsx FollowText): the current paragraph bright, the rest dimmed */
+.player-text{position:relative;max-height:min(40vh,340px);overflow-y:auto;overscroll-behavior:contain;margin:0 -10px 2px;padding:14px 18px 6px;border-radius:12px;background:rgba(255,255,255,.06);font:400 17px/1.85 var(--serif);color:rgba(255,247,232,.55);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.25) transparent}
+.player-text[dir=rtl]{font-family:"Vazirmatn Variable",sans-serif;font-size:16px;line-height:2}
+.player-text h3{margin:0 0 10px;font:600 14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.02em;color:#e7c887}
+.player-text p{margin:0 0 12px;border-radius:6px;transition:color .5s ease,background-color .5s ease}
+.player-text p.now{color:#fff;background:rgba(255,255,255,.07);box-shadow:0 0 0 6px rgba(255,255,255,.07)}
+.player-text strong{font-weight:600}
+.player-text.can-jump :is(p,h3){cursor:pointer}.player-text.can-jump p:not(.now):hover{color:rgba(255,247,232,.8)}
+.player-follow.on{color:#f4e3bd!important;background:rgba(244,227,189,.14)!important}
+@media (max-width:699px){.player-text{max-height:34svh;font-size:16px;padding:12px 14px 4px;margin-inline:-4px}}
+@media (prefers-reduced-motion:reduce){.player-text p{transition:none}}
