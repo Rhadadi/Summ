@@ -7,12 +7,15 @@ export const readingDefaults:Reading={size:20,leading:'airy',width:'wide',theme:
 // exception (see fonts/irannastaliq.css).
 // optional: may not load everywhere (an installed copy, or a file the server may not have); offered only where it loads.
 // lh: line spacing for this font, as a share of the chosen spacing (Nastaliq needs more room between lines).
-export interface Font{id:string;label:string;family:string;load?:()=>Promise<unknown>;optional?:boolean;lh?:number}
+// look: the page this font is set up for, applied when a reader switches to it (they can change any of it afterwards).
+export interface Font{id:string;label:string;family:string;load?:()=>Promise<unknown>;optional?:boolean;lh?:number;look?:Partial<Reading>}
 export const faFonts:Font[]=[
  {id:'vazirmatn',label:'Vazirmatn · وزیرمتن',family:'"Vazirmatn Variable"'},
  {id:'nazli',label:'Nazli · نازلی (بر پایهٔ نازنین)',family:'"Nazli"'},
  // A newspaper face: the file the server keeps outside the repository, else an installed copy (see fonts/rooznameh.css)
- {id:'rooznameh',label:'A Rooznameh · روزنامه',family:'"A Rooznameh Reading"',load:()=>import('./fonts/rooznameh.css'),optional:true},
+ {id:'rooznameh',label:'A Rooznameh · روزنامه',family:'"A Rooznameh Reading"',load:()=>import('./fonts/rooznameh.css'),optional:true,
+  // The owner's setting for this newspaper face (2026-12-16): sepia, tight lines, a medium column, size 22.
+  look:{size:22,theme:'sepia',leading:'tight',width:'medium'}},
  {id:'homa',label:'Homa · هما',family:'"Homa"',load:()=>import('./fonts/farsiweb.css')},
  {id:'naskh',label:'Noto Naskh · نسخ کلاسیک',family:'"Noto Naskh Arabic Variable"',load:()=>import('@fontsource-variable/noto-naskh-arabic/index.css')},
  {id:'amiri',label:'Amiri · امیری',family:'"Amiri"',load:()=>Promise.all([import('@fontsource/amiri/arabic-400.css'),import('@fontsource/amiri/arabic-700.css')])},
@@ -53,7 +56,12 @@ export function useReading(){
   window.dispatchEvent(new CustomEvent('inkling-reading',{detail:reading}));},[reading]);
  useEffect(()=>{const sync=(e:Event)=>{const next=(e as CustomEvent<Reading>).detail;setReading(r=>JSON.stringify(r)===JSON.stringify(next)?r:next);};
   window.addEventListener('inkling-reading',sync);return()=>window.removeEventListener('inkling-reading',sync);},[]);
- return[reading,(patch:Partial<Reading>)=>setReading(r=>({...r,...patch}))] as const;
+ return[reading,(patch:Partial<Reading>)=>setReading(r=>changeReading(r,patch))] as const;
+}
+/** A change to the reading settings: switching to a Persian font that has a look of its own brings that look along. */
+export function changeReading(r:Reading,patch:Partial<Reading>):Reading{
+ const font=patch.fa&&patch.fa!==r.fa?faFonts.find(f=>f.id===patch.fa):undefined;
+ return{...r,...(font?.look||{}),...patch};
 }
 export function readingStyle(r:Reading):Record<string,string>{
  const fa=faFonts.find(f=>f.id===r.fa)||faFonts.find(f=>f.id===readingDefaults.fa)!,en=enFonts.find(f=>f.id===r.en)||enFonts[0];
