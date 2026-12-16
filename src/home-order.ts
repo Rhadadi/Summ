@@ -11,3 +11,11 @@ export function homeBooks(books:PubBook[],config:HomeConfig|null){
 }
 // The list under the slideshow: every published book, in the owner's order. Unticking a slide must not hide a book here.
 export const wallBooks=homeOrder;
+/** The slideshow's books, each with its index in homeBooks (the index picks its automatic painting, so a book keeps its
+ * painting wherever it shows). Books the owner has not placed yet come first, newest first, so a newly added book is seen
+ * at once (they used to follow the owner's list and fall past the slideshow's end); then the owner's order. */
+export function heroBooks(books:PubBook[],config:HomeConfig|null,limit=24):{book:PubBook;index:number}[]{
+ const list=homeBooks(books,config).map((book,index)=>({book,index}));
+ const placed=(id:string)=>!!config?.slides.some(s=>s.id===id);
+ return[...list.filter(x=>!placed(x.book.id)),...list.filter(x=>placed(x.book.id))].slice(0,limit);
+}

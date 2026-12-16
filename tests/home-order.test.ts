@@ -1,6 +1,6 @@
 import test from'node:test';
 import assert from'node:assert/strict';
-import{homeBooks,homeOrder,wallBooks}from'../src/home-order.ts';
+import{heroBooks,homeBooks,homeOrder,wallBooks}from'../src/home-order.ts';
 import type{HomeConfig,PubBook}from'../src/types.ts';
 
 const book=(id:string)=>({id,title:id})as unknown as PubBook;
@@ -25,4 +25,20 @@ test('homeBooks keeps its order and indexes (they pick the automatic paintings)'
  const c=cfg([{id:'b2',hidden:true,seconds:null},{id:'b4',hidden:false,seconds:null}]);
  assert.deepEqual(homeBooks(books,c).slice(0,3).map(b=>b.id),['b4','b0','b1']);
  assert.equal(homeBooks(books,null).length,13);
+});
+
+test('a book the owner has not placed yet leads the slideshow, keeping its painting index',()=>{
+ // The owner placed b2–b15; b0 and b1 are newer (the list comes newest first), b16–b19 also unplaced.
+ const many=Array.from({length:20},(_,i)=>book('b'+i));
+ const c=cfg(many.slice(2,16).map(b=>({id:b.id,hidden:false,seconds:null})));
+ const hero=heroBooks(many,c);
+ assert.deepEqual(hero.slice(0,7).map(x=>x.book.id),['b0','b1','b16','b17','b18','b19','b2']);
+ // Each keeps the index homeBooks gives it, which picks its automatic painting.
+ const order=homeBooks(many,c).map(b=>b.id);
+ for(const x of hero)assert.equal(order[x.index],x.book.id);
+ // The owner's 14 all still show, after the new ones; a hidden one does not.
+ assert.equal(hero.length,20);
+ const hidden=cfg(c.slides.map((s,i)=>i===0?{...s,hidden:true}:s));
+ assert.equal(heroBooks(many,hidden).some(x=>x.book.id==='b2'),false);
+ assert.equal(heroBooks(many,c,12).length,12);
 });
