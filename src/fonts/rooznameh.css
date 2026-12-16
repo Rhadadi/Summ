@@ -4,8 +4,10 @@
    - the 2010 font sends Persian ک (U+06A9) to its Arabic ك; the served file adds a Persian keheh for the isolated and
      final forms, drawn from the font's own گ;
    - it has no U+0654, so browsers drew «هٔ» in another font and broke the word (Safari: «مطالع ۀ»); the served file has
-     the mark and joins ه + ٔ into the font's own ۀ.
+     the mark and joins ه + ٔ into the font's own ۀ;
+   - its final and isolated forms ended flush, so a half-space (ZWNJ, which browsers always draw at zero width) showed no
+     gap and «کتاب‌ها» read as one word; the served file adds 110/2048 em at their end.
    ?v= changes with the file: the server lets browsers keep fonts for a week.
    It has no Latin letters (the English font draws them) and no bold (headings are thickened by the browser).
    size-adjust: the face is drawn small on its body, so it would read smaller than the other fonts. */
-@font-face{font-family:"A Rooznameh Reading";src:url("/api/fonts/rooznameh.woff2?v=2") format("woff2"),local("A Rooznameh"),local("ARooznameh");font-display:swap;size-adjust:112%}
+@font-face{font-family:"A Rooznameh Reading";src:url("/api/fonts/rooznameh.woff2?v=3") format("woff2"),local("A Rooznameh"),local("ARooznameh");font-display:swap;size-adjust:112%}

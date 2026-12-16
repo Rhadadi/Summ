@@ -115,3 +115,29 @@
 /* The shade sits on the text's side: the right in Persian and Arabic (above), the left in left-to-right books. */
 .detail[dir=ltr] .curated-art-shade{background:linear-gradient(to right,rgba(18,33,35,.96),rgba(18,33,35,.83) 42%,rgba(18,33,35,.15) 100%),linear-gradient(to top,rgba(18,33,35,.45),transparent 55%)}
 .r2[dir=ltr] .curated-chapter-art .curated-art-shade{background:linear-gradient(to right,rgba(24,45,48,.97),rgba(24,45,48,.85) 45%,rgba(24,45,48,.2) 100%)}
+
+/* The book page reads as one page (2026-12-15: the owner found it broken into boxes and set in too many faces).
+   Persian: two faces. Rules across the app name -apple-system (SF Arabic on a Mac) or Literata (whose Persian falls back),
+   which put four faces on one page; here everything is Vazirmatn except the book's own introduction, in A Rooznameh. */
+.detail[lang=fa]{--serif:"Vazirmatn Variable",Georgia,serif;--sans:"Vazirmatn Variable",sans-serif}
+.detail[lang=fa] *{font-family:"Vazirmatn Variable",sans-serif!important}
+.detail[lang=fa] :is(.about-main p,.about-main li,.about-card p){font-family:"A Rooznameh Reading","Vazirmatn Variable",serif!important}
+.detail[lang=fa] .about-card p{font-size:17.5px!important;line-height:1.85!important}
+/* No boxes: the card beside the introduction is a column with a rule, the reception is text under rules. */
+.detail .about-card{padding:0 0 0 0;padding-inline-start:32px;border:0;border-inline-start:1px solid var(--line);border-radius:0;background:none}
+@media (max-width:980px){.detail .about-card{padding:22px 0 0;border-inline-start:0;border-top:1px solid var(--line)}}
+.detail .rx{gap:36px}
+.detail .rx-score{padding:0;border:0;border-radius:0;background:none}
+.detail .rx-points{padding:16px 0 0;border:0;border-top:2px solid var(--c);border-radius:0;background:none}
+.detail .rx-featured{padding:4px 0 4px;padding-inline-start:26px;border:0;border-inline-start:3px solid color-mix(in srgb,var(--gold) 60%,transparent);border-radius:0;background:none}
+.detail .rx-critic{padding:14px 0 0;border:0;border-top:2px solid var(--c);border-radius:0;background:none}
+.detail .rx-readers figure{padding:14px 0 0;border-top:1px solid var(--line);border-radius:0;background:none}
+.detail .rx-legacy{padding:0;border:0;border-radius:0;background:none}
+/* The shelf: smaller covers, six to a row; Persian titles get room for their tall letters. */
+.detail .rel-shelf{grid-template-columns:repeat(6,minmax(0,1fr));gap:30px 20px}
+.detail .rel-cover{box-shadow:0 8px 18px -10px rgba(42,33,24,.45)}
+.detail[lang=fa] .rel-title{font-size:15.5px;line-height:1.6}
+.detail[lang=fa] .rel-why{line-height:1.75}
+.detail .rel-original{direction:ltr}.detail[dir=rtl] .rel-original{text-align:right}
+@media(max-width:900px){.detail .rel-shelf{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:640px){.detail .rel-book{flex-basis:118px}}
