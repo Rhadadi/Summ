@@ -3,14 +3,13 @@ import{useEffect,useState}from'react';
 // How the reader looks: per device, for visitors as well as editors.
 export interface Reading{size:number;leading:'tight'|'normal'|'airy';width:'narrow'|'medium'|'wide';theme:'paper'|'white'|'sepia'|'night';fa:string;en:string;justify:boolean;zen:boolean}
 export const readingDefaults:Reading={size:20,leading:'airy',width:'wide',theme:'paper',fa:'scheherazade',en:'literata',justify:false,zen:false};
-// Every font ships with the site under a free licence, so each reader sees the same choices; IranNastaliq is the one
-// exception (see fonts/irannastaliq.css).
-// optional: may not load everywhere (an installed copy, or a file the server may not have); offered only where it loads.
+// Optional fonts are not bundled. Check that the reader can actually use them before offering a preview.
 // lh: line spacing for this font, as a share of the chosen spacing (Nastaliq needs more room between lines).
 export interface Font{id:string;label:string;family:string;load?:()=>Promise<unknown>;optional?:boolean;lh?:number}
 export const faFonts:Font[]=[
  {id:'vazirmatn',label:'Vazirmatn · وزیرمتن',family:'"Vazirmatn Variable"'},
  {id:'nazli',label:'Nazli · نازلی (بر پایهٔ نازنین)',family:'"Nazli"'},
+ {id:'rooznameh',label:'A Rooznameh · روزنامه',family:'"A Rooznameh Reading"',load:()=>import('./fonts/rooznameh.ts').then(m=>m.loadRooznameh()),optional:true},
  {id:'homa',label:'Homa · هما',family:'"Homa"',load:()=>import('./fonts/farsiweb.css')},
  {id:'naskh',label:'Noto Naskh · نسخ کلاسیک',family:'"Noto Naskh Arabic Variable"',load:()=>import('@fontsource-variable/noto-naskh-arabic/index.css')},
  {id:'amiri',label:'Amiri · امیری',family:'"Amiri"',load:()=>Promise.all([import('@fontsource/amiri/arabic-400.css'),import('@fontsource/amiri/arabic-700.css')])},
@@ -67,8 +66,13 @@ export const lastPlace=(bookId:string):{chapterId:string;y:number}|null=>{try{co
 
 /** Every font's file, so a chooser can show each one in its own face. */
 export const loadAllFonts=()=>{for(const f of [...faFonts,...enFonts])f.load?.();};
-// Whether an optional font loads here: an installed copy, or the server's file. The answer stays on the device.
+// Keep the result of each optional font check on this device.
 const seen=new Map<string,Promise<boolean>>();
+export async function addRooznameh(file:File){
+ const {useRooznamehFile}=await import('./fonts/rooznameh.ts');
+ await useRooznamehFile(file);
+ seen.set('rooznameh',Promise.resolve(true));
+}
 export function available(f:Font):Promise<boolean>{
  if(!f.optional)return Promise.resolve(true);
  if(typeof document==='undefined'||!document.fonts)return Promise.resolve(false);

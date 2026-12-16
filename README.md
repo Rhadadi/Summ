@@ -25,6 +25,8 @@ A source-first reading app with a Google Material Design–inspired interface. I
 
 Original books and reading history are stored in this browser using IndexedDB. They do not sync between devices or site addresses. An editor's unfinished summary ZIP or Markdown draft, manual edits, and chosen cover are stored in the server data volume so the editor can resume on another device. The draft is deleted after publication. AI generation sends the selected chapter to the Osareh server, which calls Gemini with the signed-in user's own key.
 
+To read Persian summaries in **A Rooznameh (روزنامه)**, open **Settings → Fonts → Persian font**. If the browser cannot find an installed copy, select **Choose TTF file** and pick your own `A.Rooznameh.ttf`. The file stays in that browser on that site. The choice applies to the summary text and headings.
+
 ## Who can do what
 
 - **Owner** (the Google-verified account whose email is `SUMM_OWNER_EMAIL`): imports books, generates or imports summaries, publishes them, and approves editors.

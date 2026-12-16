@@ -411,6 +411,12 @@ body{background:var(--bg);color:var(--ink)}
 .look-seg{display:flex;padding:3px;border-radius:10px;background:var(--surface-tint)}.look-seg button{flex:1;min-height:34px;border:0;border-radius:8px;background:none;color:var(--ink);font:14px -apple-system,BlinkMacSystemFont,sans-serif}.look-seg button.on{background:var(--surface);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12)}
 .look-fonts{display:grid;gap:6px;max-height:240px;overflow:auto;padding:2px}.look-fonts button{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);text-align:start}.look-fonts button span{font-size:19px}.look-fonts button small{font:12px -apple-system,BlinkMacSystemFont,sans-serif;color:var(--muted);text-align:end}.look-fonts button.on{border-color:var(--brand);background:var(--brand-tint)}.look-fonts button:disabled{opacity:.45}
 .look-fonts.en button span{font-size:17px}
+.look-local-font{display:grid;gap:4px;font:13px/1.6 var(--sans)}
+.look-local-font button{font:inherit;min-height:44px}
+.look-local-font>div{display:flex;flex-wrap:wrap;gap:2px 8px;justify-content:space-between;align-items:center;padding-inline:6px;color:var(--muted);font-size:12px}
+.look-local-font strong,.look-local-font a{color:var(--brand);font-weight:600}
+.look-local-font a{padding-block:3px;text-decoration:underline;text-underline-offset:3px}
+.look-local-font [role=alert]{color:var(--ink);font-size:12px}
 .look-fonts button:disabled{opacity:.5;cursor:not-allowed}.look-fonts .font-missing{display:block;font-style:normal;font-size:11.5px;opacity:.85}
 .look-switch{display:flex;align-items:center;gap:8px;text-transform:none!important;letter-spacing:0!important;font:14px -apple-system,BlinkMacSystemFont,sans-serif!important;color:var(--ink)!important}
 @media (max-width:899px){.r2-main{padding:20px 20px 120px}.r2-tools{margin-top:4px}}
