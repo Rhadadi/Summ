@@ -17,6 +17,7 @@ import type{Backdrop}from'./MuseumHero';
 import{frameVars}from'./frame.ts';
 import Inline from'./InlineText';
 import{displayAuthor,displayPainting}from'./persian-display';
+import'./fonts/rooznameh.css';
 
 interface Props{
  book:Book;cover:string;data:BookData;saved:SavedPassage[];
@@ -159,9 +160,10 @@ export default function BookDetail({receptionHref,listenLabel,audioNote,book,cov
       <Button variant="contained" className="dark" startIcon={<AutoAwesomeRounded/>} onClick={onCreate}>{done?'Finish the study guide':'Create the study guide'}</Button></>}
    </div>}
   </section>}
+  {/* One grid: the intro and then the chapters in the main column, the card beside both, so a long card leaves no gap. */}
+  <div className="about-toc">
   <section className="about">
    <h2>{L('What’s it about?')}</h2>
-   <div className="about-grid">
     <div className="about-main">
      {report?.overview?<>
       {report.overview.paragraphs.slice(0,more2?undefined:2).map((p,i)=><div className="about-section" key={i} dir="auto">{p.heading&&<h3>{p.heading}</h3>}<p className={i===0?'about-lead':undefined}><Inline text={p.text}/></p></div>)}
@@ -172,6 +174,7 @@ export default function BookDetail({receptionHref,listenLabel,audioNote,book,cov
       :info?.description?<><p className="about-lead" dir="auto">{info.description}</p><small>Publisher description via Google Books</small></>
       :intro?<><p className="about-lead" dir="auto">{intro.text.length>520?intro.text.slice(0,intro.text.lastIndexOf(' ',520))+'…':intro.text}</p><small>From the book, p. {intro.page}</small></>:null}
     </div>
+  </section>
     <aside className="about-card">
      <h3>{L('At a glance')}</h3>
      <dl>
@@ -184,8 +187,6 @@ export default function BookDetail({receptionHref,listenLabel,audioNote,book,cov
      {review?.audience&&<><h3>{L('Who it is for')}</h3><p dir="auto">{review.audience}</p></>}
      {review?.aboutAuthor&&<div className="about-author">{review.authorImage&&<img src={review.authorImage.url} alt="" loading="lazy"/>}<div><h3>{L('About the author')}</h3><p dir="auto">{review.aboutAuthor}</p></div></div>}
     </aside>
-   </div>
-  </section>
   <section className="chapters">
    <h2>{L('Chapters')}</h2>
    {data.versions.length>1&&!!onVersion&&<div className="version-chips" role="group" aria-label="Summary version">{data.versions.map(v=><button key={v.id} className={'version-chip'+(data.version?.id===v.id?' on':'')} aria-pressed={data.version?.id===v.id} onClick={()=>onVersion(v.id)}>{v.label} · {languages.find(l=>l.code===v.language)?.label.replace(/ ·.*/,'')||v.language}</button>)}</div>}
@@ -193,6 +194,7 @@ export default function BookDetail({receptionHref,listenLabel,audioNote,book,cov
    {main.map(row)}
    {kinds.some(k=>k==='back')&&<><button className="more-toggle" aria-expanded={more} onClick={()=>setMore(!more)}>{more?'Hide':'Show'} front matter, notes and index</button>{more&&book.chapters.filter((_,i)=>kinds[i]==='back').map(row)}</>}
   </section>
+  </div>
   {(!book.demo||readOnly)&&(!readOnly||!emptyReception||!!receptionHref)&&<section className="reception">
    <h2>{L('What others say')}</h2>
    {readOnly&&!!receptionHref&&emptyReception&&<p className="rx-owner-empty">{L('No reception yet')} · <a href={receptionHref}>{L('Research it')}</a></p>}

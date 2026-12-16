@@ -23,8 +23,8 @@
 .curated-read small{display:none}.curated-read svg{font-size:20px}
 .curated-listen{border:1px solid var(--brand);background:transparent;color:var(--brand);font:600 18px var(--serif)}.curated-listen:hover{background:var(--brand-tint)}.curated-listen svg{font-size:21px}
 .curated-pages{margin-inline-start:auto;color:var(--m-muted);font:15px var(--sans)}.curated-audio-note{max-width:1160px;margin:0 auto;padding:0 32px 12px;color:var(--m-muted);font-size:13px}
-.curated-detail>:is(.praise,.about,.chapters,.reception,.related){width:calc(100% - 64px);max-width:1100px;margin:64px auto 0}
-.curated-detail .about{border-top:1px solid var(--m-rule);padding-top:38px}
+.curated-detail>:is(.praise,.about-toc,.reception,.related){width:calc(100% - 64px);max-width:1100px;margin:64px auto 0}
+.curated-detail .about-toc{border-top:1px solid var(--m-rule);padding-top:38px}
 .curated-detail .about h2,.curated-detail .chapters h2,.curated-detail .reception h2,.curated-detail .related h2{font-family:var(--serif)}
 
 .r2.curated-reader{display:grid;grid-template-columns:320px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);min-height:100dvh;background:var(--rbg)}
@@ -56,7 +56,7 @@
 .curated-author{font-size:17px}
 .curated-thought{margin-top:22px;font-size:clamp(17px,1.35vw,19px);line-height:1.6;-webkit-line-clamp:2}
 .curated-cover{max-width:180px;min-height:110px}.curated-cover img{max-height:260px}
-.curated-detail>:is(.about,.chapters,.reception,.related){margin-top:46px}
+.curated-detail>:is(.about-toc,.reception,.related){margin-top:46px}.curated-detail .about-toc>.chapters{margin-top:46px}
 .curated-detail .ch-row{gap:12px;padding:11px 4px}
 .curated-detail .ch-num{width:22px;flex:none;font:500 14px var(--sans)}
 .curated-detail .ch-title{font:500 17px/1.45 var(--serif)}
@@ -84,11 +84,14 @@
 .curated-intro .curated-listen{background:rgba(10,28,31,.25);color:#fff8ec}
 .curated-intro .curated-listen span{display:inline}
 .curated-intro-art .curated-credit{inset-inline-end:16px;bottom:9px;max-width:55%;font-size:10px;color:#e5dcc9;text-align:end}
-.curated-detail .about{margin-top:0;padding-top:36px;border-top:0}
+.curated-detail .about-toc{margin-top:0;padding-top:36px;border-top:0}
 @media(max-width:900px){.curated-intro-art,.curated-intro-inner{min-height:330px}.curated-intro-inner{padding:26px 24px 34px}.curated-intro-art .curated-credit{bottom:9px}}
 @media(max-width:560px){.curated-intro-art,.curated-intro-inner{min-height:285px}.curated-detail[lang=fa] .curated-intro h1,.curated-detail[lang=fa] .curated-intro h1.curated-long{font-size:clamp(21px,5.5vw,27px)}.curated-intro-inner{padding:22px 18px 26px;grid-template-columns:minmax(0,1fr) 64px;gap:8px}.curated-cover{max-width:64px}.curated-cover img{max-height:110px}.curated-intro .curated-actions{margin-top:14px;gap:7px}.curated-intro .curated-read,.curated-intro .curated-listen{min-height:34px;padding:5px 10px;font-size:12px}.curated-intro .curated-listen span{display:none}.curated-intro .curated-listen svg{font-size:17px}.curated-intro-art .curated-credit{font-size:8px;max-width:65%}.curated-detail .about{padding-top:26px}}
 .curated-detail[lang=fa] .about .about-lead{font-size:19px;line-height:1.85}
 @media(max-width:560px){.curated-detail[lang=fa] .about .about-lead{font-size:17px;line-height:1.85}}
+/* A Rooznameh draws its letters small: at 22px it reads like Vazirmatn at 19px. */
+.curated-detail[lang=fa] .about .about-main p{font-size:22px;line-height:1.85}.curated-detail[lang=fa] .about .about-main li{font-size:20px}
+@media(max-width:560px){.curated-detail[lang=fa] .about .about-main p{font-size:19.5px}.curated-detail[lang=fa] .about .about-main li{font-size:18.5px}}
 
 /* Owner switch in the reader's site bar: labels give way to icons on phones. */
 .curated-site-owner{display:flex;align-items:center;gap:6px}.curated-site-owner button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rline);background:none;color:var(--rink);border-radius:980px;padding:6px 14px;font:500 14px var(--sans);cursor:pointer}.curated-site-owner button:hover{color:var(--brand);border-color:var(--brand)}.curated-site-owner svg{font-size:18px}
