@@ -11,6 +11,8 @@ export interface Font{id:string;label:string;family:string;load?:()=>Promise<unk
 export const faFonts:Font[]=[
  {id:'vazirmatn',label:'Vazirmatn · وزیرمتن',family:'"Vazirmatn Variable"'},
  {id:'nazli',label:'Nazli · نازلی (بر پایهٔ نازنین)',family:'"Nazli"'},
+ // A newspaper face: the file the server keeps outside the repository, else an installed copy (see fonts/rooznameh.css)
+ {id:'rooznameh',label:'A Rooznameh · روزنامه',family:'"A Rooznameh Reading"',load:()=>import('./fonts/rooznameh.css'),optional:true},
  {id:'homa',label:'Homa · هما',family:'"Homa"',load:()=>import('./fonts/farsiweb.css')},
  {id:'naskh',label:'Noto Naskh · نسخ کلاسیک',family:'"Noto Naskh Arabic Variable"',load:()=>import('@fontsource-variable/noto-naskh-arabic/index.css')},
  {id:'amiri',label:'Amiri · امیری',family:'"Amiri"',load:()=>Promise.all([import('@fontsource/amiri/arabic-400.css'),import('@fontsource/amiri/arabic-700.css')])},

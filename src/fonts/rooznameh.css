@@ -1,0 +1,7 @@
+/* A Rooznameh (روزنامه, Naser Ebrahimi, 2009): the file the server keeps outside the public repository
+   (<data>/fonts/rooznameh.woff2, served at /api/fonts/), else an installed copy. The served copy is the owner's
+   adjusted one: the 2010 font sends Persian ک (U+06A9) to its Arabic ك, so the served file adds a Persian keheh for
+   the isolated and final forms, drawn from the font's own گ. An installed copy keeps the Arabic shape, so it comes second.
+   It has no Latin letters (the English font draws them) and no bold (headings are thickened by the browser).
+   size-adjust: the face is drawn small on its body, so it would read smaller than the other fonts. */
+@font-face{font-family:"A Rooznameh Reading";src:url("/api/fonts/rooznameh.woff2") format("woff2"),local("A Rooznameh"),local("ARooznameh");font-display:swap;size-adjust:112%}

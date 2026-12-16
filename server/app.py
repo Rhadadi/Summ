@@ -1031,8 +1031,9 @@ FONT_FILE=re.compile(r'^[a-z0-9-]+\.woff2$')
 @app.get('/api/fonts/{name}')
 async def font_file(name:str):
     """A reading font kept in <data>/fonts, outside the public repository: IranNastaliq, whose licence does not grant
-    distribution; the owner is asking its rights holders for permission and serves it meanwhile. Without the file this
-    is a 404, and readers fall back to an installed copy (src/fonts/irannastaliq.css)."""
+    distribution (the owner is asking its rights holders for permission and serves it meanwhile), and A Rooznameh, whose
+    licence is unclear and which the owner chose to serve. Without the file this is a 404, and readers fall back to an
+    installed copy (src/fonts/irannastaliq.css, src/fonts/rooznameh.css)."""
     path=Path(os.getenv('SUMM_DATA_DIR','data'))/'fonts'/name
     if not FONT_FILE.match(name) or not path.is_file():raise HTTPException(404,'No such font.')
     return FileResponse(path,media_type='font/woff2',headers={'Cache-Control':'public, max-age=604800'})
