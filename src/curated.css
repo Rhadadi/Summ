@@ -89,9 +89,6 @@
 @media(max-width:560px){.curated-intro-art,.curated-intro-inner{min-height:285px}.curated-detail[lang=fa] .curated-intro h1,.curated-detail[lang=fa] .curated-intro h1.curated-long{font-size:clamp(21px,5.5vw,27px)}.curated-intro-inner{padding:22px 18px 26px;grid-template-columns:minmax(0,1fr) 64px;gap:8px}.curated-cover{max-width:64px}.curated-cover img{max-height:110px}.curated-intro .curated-actions{margin-top:14px;gap:7px}.curated-intro .curated-read,.curated-intro .curated-listen{min-height:34px;padding:5px 10px;font-size:12px}.curated-intro .curated-listen span{display:none}.curated-intro .curated-listen svg{font-size:17px}.curated-intro-art .curated-credit{font-size:8px;max-width:65%}.curated-detail .about{padding-top:26px}}
 .curated-detail[lang=fa] .about .about-lead{font-size:19px;line-height:1.85}
 @media(max-width:560px){.curated-detail[lang=fa] .about .about-lead{font-size:17px;line-height:1.85}}
-/* A Rooznameh draws its letters small: at 22px it reads like Vazirmatn at 19px. */
-.curated-detail[lang=fa] .about .about-main p{font-size:22px;line-height:1.85}.curated-detail[lang=fa] .about .about-main li{font-size:20px}
-@media(max-width:560px){.curated-detail[lang=fa] .about .about-main p{font-size:19.5px}.curated-detail[lang=fa] .about .about-main li{font-size:18.5px}}
 
 /* Owner switch in the reader's site bar: labels give way to icons on phones. */
 .curated-site-owner{display:flex;align-items:center;gap:6px}.curated-site-owner button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rline);background:none;color:var(--rink);border-radius:980px;padding:6px 14px;font:500 14px var(--sans);cursor:pointer}.curated-site-owner button:hover{color:var(--brand);border-color:var(--brand)}.curated-site-owner svg{font-size:18px}
@@ -118,12 +115,22 @@
 
 /* The book page reads as one page (2026-12-15: the owner found it broken into boxes and set in too many faces).
    Persian: two faces. Rules across the app name -apple-system (SF Arabic on a Mac) or Literata (whose Persian falls back),
-   which put four faces on one page; here everything is Vazirmatn except the book's own introduction, in A Rooznameh. */
+   which put four faces on one page; here everything is Vazirmatn (A Rooznameh, tried for the introduction, was dropped:
+   it did not suit the page). */
 .detail[lang=fa]{--serif:"Vazirmatn Variable",Georgia,serif;--sans:"Vazirmatn Variable",sans-serif}
 .detail[lang=fa] *{font-family:"Vazirmatn Variable",sans-serif!important}
-.detail[lang=fa] :is(.about-main p,.about-main li,.about-card p){font-family:"A Rooznameh Reading","Vazirmatn Variable",serif!important}
-.detail[lang=fa] .about-card p{font-size:17.5px!important;line-height:1.85!important}
-/* No boxes: the card beside the introduction is a column with a rule, the reception is text under rules. */
+/* One scale: section titles 28, the introduction 18, quotes and reception text 17, the side column 15.5, labels 15, names and
+   facts 13.5. Labels are Persian words, so no capitals styling and no letter spacing (it pulls the letters apart). */
+.detail[lang=fa] .about .about-main p,.detail[lang=fa] .about .about-lead{font-size:18px;line-height:2}
+.detail[lang=fa] .about-card p{font-size:15.5px!important;line-height:1.9!important}
+.detail[lang=fa] :is(.rx-block>h3,.rx-points h3,.about-card h3,.key-ideas h3){font-size:15px;font-weight:600;letter-spacing:0;text-transform:none}
+.detail[lang=fa] :is(.rx .rx-q,.rx-readers blockquote,.rx-points li,.rx-legacy p){font-size:17px;line-height:1.9}
+.detail[lang=fa] .rx-readers figcaption{font-size:13.5px;gap:8px}.detail .rx-readers figcaption .rv-stars svg{font-size:15px}
+.detail .rx-readers{gap:20px 32px}
+/* The reception's one-line verdict leads its section, but stays under the section titles (28). */
+.detail[lang=fa] .rx .rx-lead{font-size:22px;line-height:1.75}.detail[lang=fa] .rx .rx-rest{font-size:17px;line-height:1.9}
+@media(max-width:640px){.detail[lang=fa] .rx .rx-lead{font-size:20px}}
+.detail .rx-legacy p{max-width:62ch}/* No boxes: the card beside the introduction is a column with a rule, the reception is text under rules. */
 .detail .about-card{padding:0 0 0 0;padding-inline-start:32px;border:0;border-inline-start:1px solid var(--line);border-radius:0;background:none}
 @media (max-width:980px){.detail .about-card{padding:22px 0 0;border-inline-start:0;border-top:1px solid var(--line)}}
 .detail .rx{gap:36px}
@@ -131,7 +138,7 @@
 .detail .rx-points{padding:16px 0 0;border:0;border-top:2px solid var(--c);border-radius:0;background:none}
 .detail .rx-featured{padding:4px 0 4px;padding-inline-start:26px;border:0;border-inline-start:3px solid color-mix(in srgb,var(--gold) 60%,transparent);border-radius:0;background:none}
 .detail .rx-critic{padding:14px 0 0;border:0;border-top:2px solid var(--c);border-radius:0;background:none}
-.detail .rx-readers figure{padding:14px 0 0;border-top:1px solid var(--line);border-radius:0;background:none}
+.detail .rx-readers figure{padding:0;border-radius:0;background:none}
 .detail .rx-legacy{padding:0;border:0;border-radius:0;background:none}
 /* The shelf: smaller covers, six to a row; Persian titles get room for their tall letters. */
 .detail .rel-shelf{grid-template-columns:repeat(6,minmax(0,1fr));gap:30px 20px}

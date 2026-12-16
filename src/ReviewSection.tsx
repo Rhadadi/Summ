@@ -91,9 +91,9 @@ function Readers({v,L,lang}:{v:View}&Tr){
  return <section className="rx-block"><h3>{L(v.readers.length?'What readers said':'In their words')}</h3>
   <div className="rx-readers">
    {list.map((r,i)=>{const q=quoteFor(r,lang)||r.summary,foreign=quoteIsForeign(r,lang)&&!!r.excerpt;return <figure key={i}>
-    {r.stars!=null&&<Stars value={r.stars}/>}
     {q&&<blockquote dir={foreign?'ltr':'auto'} lang={foreign?'en':undefined}>{r.excerpt?(lang==='fa'?'«':'“')+q+(lang==='fa'?'»':'”'):q}</blockquote>}
-    <figcaption>{r.name}{r.url&&<a href={r.url} target="_blank" rel="noopener noreferrer" aria-label={L('Read the review')}><Ext/></a>}</figcaption>
+    {/* Stars beside the name, so every quote starts on the same line whether or not its reader gave stars. */}
+    <figcaption>{r.stars!=null&&<Stars value={r.stars}/>}<span>{r.name}</span>{r.url&&<a href={r.url} target="_blank" rel="noopener noreferrer" aria-label={L('Read the review')}><Ext/></a>}</figcaption>
    </figure>;})}
    {v.legacy.map((q,i)=><figure key={'q'+i}><blockquote dir="auto">“{q.text}”</blockquote><figcaption>{q.who}{q.url&&<a href={q.url} target="_blank" rel="noopener noreferrer" aria-label={L('Read the review')}><Ext/></a>}</figcaption></figure>)}
   </div>

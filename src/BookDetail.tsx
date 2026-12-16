@@ -17,7 +17,6 @@ import type{Backdrop}from'./MuseumHero';
 import{frameVars}from'./frame.ts';
 import Inline from'./InlineText';
 import{displayAuthor,displayPainting}from'./persian-display';
-import'./fonts/rooznameh.css';
 
 interface Props{
  book:Book;cover:string;data:BookData;saved:SavedPassage[];

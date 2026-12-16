@@ -465,8 +465,6 @@ body{background:var(--bg);color:var(--ink)}
 .about-toc{display:grid;grid-template-columns:minmax(0,1fr) 320px;grid-template-areas:"head head" "main card" "toc card";grid-template-rows:auto auto 1fr;column-gap:48px;align-items:start}
 .about-toc>.about{display:contents}.about-toc>.about>h2{grid-area:head}.about-toc .about-main{grid-area:main}
 .about-toc>.about-card{grid-area:card}.about-toc>.chapters{grid-area:toc;margin-top:40px}
-/* The book's introduction is set in A Rooznameh (fonts/rooznameh.css), a newspaper face, a little larger than body text. */
-.detail[lang=fa] .about-main :is(p,li){font-family:"A Rooznameh Reading","Vazirmatn Variable",var(--serif)}
 .about-main .about-lead:first-letter{float:inline-start;font:600 3.4em/.85 var(--serif);margin-inline-end:10px;margin-top:6px;color:var(--brand)}
 [dir=rtl] .about-main .about-lead:first-letter{float:none;font:inherit;margin:0;color:inherit}
 .about-section h3{margin:22px 0 8px;font:600 19px var(--serif)}
